@@ -6,7 +6,7 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $env:CORSAIR_BUILD_ID = "$timestamp.$suffix"
     cargo build --locked --release --workspace --target x86_64-pc-windows-msvc
-    if ($LASTEXITCODE) { throw 'Falló la compilación de Windows x64' }
+    if ($LASTEXITCODE) { throw 'Windows x64 build failed' }
 }
 finally {
     $env:CORSAIR_BUILD_ID = $previousBuildId

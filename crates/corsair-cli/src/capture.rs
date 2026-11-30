@@ -64,7 +64,7 @@ fn endpoint(value: &str) -> Result<u8> {
         Some(hex) => u8::from_str_radix(hex, 16)?,
         None => value.parse()?,
     };
-    ensure!(number & 0x70 == 0, "dirección de endpoint inválida");
+    ensure!(number & 0x70 == 0, "Invalid endpoint address");
     Ok(number)
 }
 
@@ -75,7 +75,7 @@ fn payload(value: &str) -> Result<Vec<u8>> {
         .collect();
     ensure!(
         digits.len() <= MAX_PAYLOAD_BYTES * 2 && digits.len().is_multiple_of(2),
-        "longitud hexadecimal inválida"
+        "Invalid hexadecimal length"
     );
     digits
         .as_chunks::<2>()
@@ -85,7 +85,7 @@ fn payload(value: &str) -> Result<Vec<u8>> {
             let text = std::str::from_utf8(pair)?;
             ensure!(
                 pair.iter().all(u8::is_ascii_hexdigit),
-                "byte hexadecimal inválido"
+                "Invalid hexadecimal byte"
             );
             Ok(u8::from_str_radix(text, 16)?)
         })
@@ -93,10 +93,10 @@ fn payload(value: &str) -> Result<Vec<u8>> {
 }
 
 fn read(path: &Path, selected_endpoint: Option<u8>) -> Result<Vec<Packet>> {
-    let file = File::open(path).with_context(|| format!("abriendo {}", path.display()))?;
+    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     ensure!(
         file.metadata()?.len() <= MAX_EXPORT_BYTES,
-        "exportación TSV mayor que 64 MiB"
+        "The TSV export exceeds 64 MiB"
     );
     let mut csv = csv::ReaderBuilder::new().delimiter(b'\t').from_reader(file);
     let headers = csv.headers()?;
@@ -104,11 +104,11 @@ fn read(path: &Path, selected_endpoint: Option<u8>) -> Result<Vec<Packet>> {
         headers
             .iter()
             .any(|header| matches!(header, "usb.capdata" | "usbhid.data" | "data.data")),
-        "falta la columna usb.capdata, usbhid.data o data.data"
+        "Missing usb.capdata, usbhid.data or data.data column"
     );
     let mut packets = Vec::new();
     for row in csv.deserialize::<Row>() {
-        let row = row.with_context(|| format!("leyendo {}", path.display()))?;
+        let row = row.with_context(|| format!("reading {}", path.display()))?;
         let Some(value) = [&row.cap_data, &row.hid_data, &row.raw_data]
             .into_iter()
             .find(|value| !value.trim().is_empty())
@@ -116,11 +116,11 @@ fn read(path: &Path, selected_endpoint: Option<u8>) -> Result<Vec<Packet>> {
             continue;
         };
         let address =
-            endpoint(&row.endpoint).with_context(|| format!("endpoint en trama {}", row.frame))?;
+            endpoint(&row.endpoint).with_context(|| format!("endpoint in frame {}", row.frame))?;
         if selected_endpoint.is_some_and(|selected| selected != address) {
             continue;
         }
-        let payload = payload(value).with_context(|| format!("payload en trama {}", row.frame))?;
+        let payload = payload(value).with_context(|| format!("payload in frame {}", row.frame))?;
         packets.push(Packet {
             frame: row.frame,
             endpoint: address,
@@ -139,14 +139,14 @@ pub fn compare(before: &Path, after: &Path, selected_endpoint: Option<&str>) -> 
 
 fn compare_packets(before: &[Packet], after: &[Packet]) -> Result<Comparison> {
     let Some(first) = before.first().or_else(|| after.first()) else {
-        bail!("ninguna exportación contiene payloads para el endpoint solicitado");
+        bail!("Neither export contains payloads for the requested endpoint");
     };
     ensure!(
         before
             .iter()
             .chain(after)
             .all(|packet| packet.endpoint == first.endpoint),
-        "las exportaciones mezclan endpoints; filtra mediante --endpoint"
+        "The exports contain multiple endpoints. Filter with --endpoint"
     );
     let mut result = Comparison {
         before_packets: before.len(),

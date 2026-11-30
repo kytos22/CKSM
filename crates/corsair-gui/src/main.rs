@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod keyboard;
+mod language;
 mod worker;
 
 use corsair_devices::{
@@ -9,6 +10,7 @@ use corsair_devices::{
 };
 use corsair_profiles::{DeviceSnapshot, Layout, WorkspaceProfile};
 use eframe::egui::{self, Align, Color32, Frame, Layout as UiLayout, RichText};
+use language::Language;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -39,16 +41,16 @@ impl Page {
         Self::Diagnostics,
     ];
 
-    fn name(self) -> &'static str {
+    fn name(self, lang: Language) -> &'static str {
         match self {
-            Self::Actuation => "Actuation",
+            Self::Actuation => lang.text("Actuation", "Actuación"),
             Self::Rapid => "Rapid Trigger",
             Self::FlashTap => "FlashTap",
-            Self::Rgb => "RGB Lighting",
-            Self::Performance => "Performance",
-            Self::Mapping => "Key Mapping",
-            Self::Profiles => "Profiles",
-            Self::Diagnostics => "Diagnostics",
+            Self::Rgb => lang.text("RGB Lighting", "Iluminación RGB"),
+            Self::Performance => lang.text("Performance", "Rendimiento"),
+            Self::Mapping => lang.text("Key Mapping", "Asignaciones"),
+            Self::Profiles => lang.text("Profiles", "Perfiles"),
+            Self::Diagnostics => lang.text("Diagnostics", "Diagnóstico"),
         }
     }
 }
@@ -63,6 +65,7 @@ enum Monitor {
 
 struct App {
     page: Page,
+    language: Language,
     profile: WorkspaceProfile,
     saved: WorkspaceProfile,
     profile_path: String,
@@ -111,12 +114,15 @@ fn theme(ctx: &egui::Context, dark: bool) {
 impl App {
     fn new(ctx: &egui::Context) -> Self {
         theme(ctx, true);
-        let profile = WorkspaceProfile::default();
+        let language = Language::load();
+        let mut profile = WorkspaceProfile::default();
+        profile.name = language.text("My profile", "Mi perfil").into();
         Self {
             page: Page::Actuation,
+            language,
             saved: profile.clone(),
             profile,
-            profile_path: "perfil-k70.json".into(),
+            profile_path: "k70-profile.json".into(),
             snapshot: None,
             worker: Worker::spawn(ctx.clone()),
             interfaces: Vec::new(),
@@ -254,7 +260,14 @@ impl App {
         if self.worker.send(command) {
             true
         } else {
-            self.notice = Some("El trabajador HID se ha cerrado".into());
+            self.notice = Some(
+                self.language
+                    .text(
+                        "The HID worker has stopped",
+                        "El trabajador HID se ha cerrado",
+                    )
+                    .into(),
+            );
             false
         }
     }
@@ -274,17 +287,19 @@ impl App {
 
     fn status(&self) -> &'static str {
         if self.scan_error.is_some() {
-            "Error HID"
+            self.language.text("HID error", "Error HID")
         } else if self.interfaces.is_empty() {
-            "USB desconectado"
+            self.language.text("USB disconnected", "USB desconectado")
         } else if self.control_present() {
-            "USB conectado"
+            self.language.text("USB connected", "USB conectado")
         } else {
-            "Control HID no disponible"
+            self.language
+                .text("HID control unavailable", "Control HID no disponible")
         }
     }
 
     fn header(&mut self, ui: &mut egui::Ui) {
+        let lang = self.language;
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -305,16 +320,34 @@ impl App {
                             snapshot.identity.firmware, snapshot.identity.region
                         ));
                     } else {
-                        ui.weak("Firmware pendiente de lectura");
+                        ui.weak(lang.text("Firmware pending", "Firmware pendiente de lectura"));
                     }
                 });
             });
             ui.with_layout(UiLayout::right_to_left(Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(lang.name())
+                    .show_ui(ui, |ui| {
+                        for language in Language::ALL {
+                            ui.selectable_value(&mut self.language, language, language.name());
+                        }
+                    })
+                    .response
+                    .on_hover_text(lang.text("Language", "Idioma"));
+                if self.language != lang
+                    && let Err(error) = self.language.save()
+                {
+                    let message = self.language.text(
+                        "Could not save the language preference",
+                        "No se pudo guardar el idioma",
+                    );
+                    self.notice = Some(format!("{message} · {error}"));
+                }
                 if ui
                     .button(if self.dark {
-                        "Tema claro"
+                        lang.text("Light theme", "Tema claro")
                     } else {
-                        "Tema oscuro"
+                        lang.text("Dark theme", "Tema oscuro")
                     })
                     .clicked()
                 {
@@ -328,9 +361,9 @@ impl App {
                             && !self.memory_pending
                             && self.monitor == Monitor::Off,
                         egui::Button::new(if self.read_pending {
-                            "Leyendo…"
+                            lang.text("Reading…", "Leyendo…")
                         } else {
-                            "Read from Device"
+                            lang.text("Read from Device", "Leer del teclado")
                         }),
                     )
                     .clicked()
@@ -342,7 +375,11 @@ impl App {
     }
 
     fn actuation(&mut self, ui: &mut egui::Ui) {
-        ui.label("Recorrido magnético y pulsaciones");
+        let lang = self.language;
+        ui.label(lang.text(
+            "Travel and key presses",
+            "Recorrido magnético y pulsaciones",
+        ));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             match self.monitor {
@@ -350,7 +387,10 @@ impl App {
                     let enable =
                         self.control_present() && !self.read_pending && !self.memory_pending;
                     if ui
-                        .add_enabled(enable, egui::Button::new("Iniciar monitor"))
+                        .add_enabled(
+                            enable,
+                            egui::Button::new(lang.text("Start monitor", "Iniciar monitor")),
+                        )
                         .clicked()
                         && self.command(Command::Start)
                     {
@@ -358,7 +398,11 @@ impl App {
                     }
                 }
                 Monitor::On => {
-                    if ui.button("Detener monitor").clicked() && self.command(Command::Stop) {
+                    if ui
+                        .button(lang.text("Stop monitor", "Detener monitor"))
+                        .clicked()
+                        && self.command(Command::Stop)
+                    {
                         self.monitor = Monitor::Stopping;
                     }
                 }
@@ -368,21 +412,22 @@ impl App {
             }
             let mut layout = self.profile.layout;
             egui::ComboBox::from_id_salt("layout")
-                .selected_text(layout.label())
+                .selected_text(lang.layout_label(layout))
                 .show_ui(ui, |ui| {
                     for option in Layout::ALL {
-                        ui.selectable_value(&mut layout, option, option.label());
+                        ui.selectable_value(&mut layout, option, lang.layout_label(option));
                     }
                 });
             self.set_layout(layout);
             ui.weak(format!(
-                "{} seleccionadas",
-                self.profile.selected_usages.len()
+                "{} {}",
+                self.profile.selected_usages.len(),
+                lang.text("selected", "seleccionadas")
             ));
             if ui
                 .add_enabled(
                     !self.profile.selected_usages.is_empty(),
-                    egui::Button::new("Limpiar selección"),
+                    egui::Button::new(lang.text("Clear selection", "Limpiar selección")),
                 )
                 .clicked()
             {
@@ -424,20 +469,26 @@ impl App {
                     travel,
                     pressed,
                     accent,
+                    lang,
                 );
             });
         ui.add_space(9.0);
         if self.monitor == Monitor::On && !matching_layout {
-            ui.weak(
+            ui.weak(lang.text(
+                "Select the physical keyboard layout to see travel and key presses.",
                 "Selecciona la distribución física del dispositivo para ver recorrido y pulsaciones.",
-            );
+            ));
         } else {
-            ui.weak("Pulsa Ctrl o Mayús al hacer clic para seleccionar varias teclas.");
+            ui.weak(lang.text(
+                "Hold Ctrl or Shift while clicking to select multiple keys.",
+                "Pulsa Ctrl o Mayús al hacer clic para seleccionar varias teclas.",
+            ));
         }
         if self.monitor == Monitor::On && matching_layout {
-            ui.weak(
+            ui.weak(lang.text(
+                "The highlighted outline indicates a key press. The bar shows magnetic travel.",
                 "El contorno iluminado indica pulsación. La barra muestra el recorrido magnético.",
-            );
+            ));
         }
         if !self.profile.selected_usages.is_empty() && !travel.is_empty() {
             ui.add_space(10.0);
@@ -449,26 +500,37 @@ impl App {
                             f32::from(sample.tenths_mm) / 10.0
                         ));
                     } else {
-                        ui.weak(format!("0x{usage:02X}  ·  sin sensor"));
+                        ui.weak(format!(
+                            "0x{usage:02X}  ·  {}",
+                            lang.text("no sensor", "sin sensor")
+                        ));
                     }
                 }
             });
         }
         ui.add_space(16.0);
         ui.separator();
-        ui.label(RichText::new("Actuación guardada").strong());
+        ui.label(RichText::new(lang.text("Stored actuation", "Actuación guardada")).strong());
+        let slot_label = lang.text("Slot", "Ranura");
         ui.horizontal(|ui| {
             ui.add_enabled_ui(!self.memory_pending, |ui| {
                 egui::ComboBox::from_id_salt("actuation_slot")
-                    .selected_text(format!("Ranura {}", self.slot))
+                    .selected_text(format!("{slot_label} {}", self.slot))
                     .show_ui(ui, |ui| {
                         for slot in 1..=5 {
-                            ui.selectable_value(&mut self.slot, slot, format!("Ranura {slot}"));
+                            ui.selectable_value(
+                                &mut self.slot,
+                                slot,
+                                format!("{slot_label} {slot}"),
+                            );
                         }
                     });
             });
             if ui
-                .add_enabled(self.can_read_memory(), egui::Button::new("Leer actuación"))
+                .add_enabled(
+                    self.can_read_memory(),
+                    egui::Button::new(lang.text("Read actuation", "Leer actuación")),
+                )
                 .clicked()
                 && self.command(Command::ActuationTable(self.slot))
             {
@@ -478,7 +540,10 @@ impl App {
             if self.memory_pending {
                 ui.spinner();
             } else if self.monitor != Monitor::Off {
-                ui.weak("Detén el monitor para consultar la memoria.");
+                ui.weak(lang.text(
+                    "Stop the monitor to read onboard memory.",
+                    "Detén el monitor para consultar la memoria.",
+                ));
             }
         });
         if let Some(table) = &self.actuation_table
@@ -489,8 +554,8 @@ impl App {
                 .num_columns(2)
                 .striped(true)
                 .show(ui, |ui| {
-                    ui.strong("ID de tecla");
-                    ui.strong("Actuación");
+                    ui.strong(lang.text("Key ID", "ID de tecla"));
+                    ui.strong(lang.text("Actuation", "Actuación"));
                     ui.end_row();
                     for entry in &table.entries {
                         let label = if entry.key_id == 0x1a {
@@ -502,7 +567,7 @@ impl App {
                         if entry.enabled {
                             ui.label(format!("{:.1} mm", f32::from(entry.tenths_mm) / 10.0));
                         } else {
-                            ui.weak("Desactivada");
+                            ui.weak(lang.text("Disabled", "Desactivada"));
                         }
                         ui.end_row();
                     }
@@ -511,32 +576,43 @@ impl App {
     }
 
     fn profiles(&mut self, ui: &mut egui::Ui) {
-        ui.label("Perfil local de trabajo");
-        ui.weak("Guarda la distribución, la selección de teclas y una instantánea opcional de diagnóstico.");
+        let lang = self.language;
+        ui.label(lang.text("Local workspace profile", "Perfil local de trabajo"));
+        ui.weak(lang.text("Save the layout, selected keys and an optional diagnostic snapshot.", "Guarda la distribución, la selección de teclas y una instantánea opcional de diagnóstico."));
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            ui.label("Nombre");
+            ui.label(lang.text("Name", "Nombre"));
             ui.text_edit_singleline(&mut self.profile.name);
         });
         ui.horizontal(|ui| {
-            ui.label("Archivo JSON");
+            ui.label(lang.text("JSON file", "Archivo JSON"));
             ui.add(egui::TextEdit::singleline(&mut self.profile_path).desired_width(360.0));
         });
         ui.weak(if self.profile == self.saved {
-            "Perfil local sin cambios pendientes"
+            lang.text(
+                "No pending local changes",
+                "Perfil local sin cambios pendientes",
+            )
         } else {
-            "Cambios locales pendientes de exportar"
+            lang.text(
+                "Local changes waiting to be exported",
+                "Cambios locales pendientes de exportar",
+            )
         });
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Export Profile").clicked() {
+            if ui
+                .button(lang.text("Export Profile", "Exportar perfil"))
+                .clicked()
+            {
                 if let Some(snapshot) = &self.snapshot {
                     self.profile.device_snapshot = Some(snapshot.clone());
                 }
                 match corsair_profiles::export(Path::new(self.profile_path.trim()), &self.profile) {
                     Ok(()) => {
                         self.saved = self.profile.clone();
-                        self.notice = Some("Perfil exportado".into());
+                        self.notice =
+                            Some(lang.text("Profile exported", "Perfil exportado").into());
                     }
                     Err(error) => self.notice = Some(error.to_string()),
                 }
@@ -544,18 +620,25 @@ impl App {
             if ui
                 .add_enabled(
                     self.profile == self.saved,
-                    egui::Button::new("Restore Backup"),
+                    egui::Button::new(lang.text("Restore Backup", "Cargar copia")),
                 )
-                .on_disabled_hover_text(
+                .on_disabled_hover_text(lang.text(
+                    "Export or discard your pending local changes first.",
                     "Exporta o descarta los cambios locales pendientes primero.",
-                )
+                ))
                 .clicked()
             {
                 match corsair_profiles::load(Path::new(self.profile_path.trim())) {
                     Ok(profile) => {
                         self.profile = profile.clone();
                         self.saved = profile;
-                        self.notice = Some("Copia restaurada en el perfil local".into());
+                        self.notice = Some(
+                            lang.text(
+                                "Backup loaded into the local profile",
+                                "Copia restaurada en el perfil local",
+                            )
+                            .into(),
+                        );
                     }
                     Err(error) => self.notice = Some(error.to_string()),
                 }
@@ -563,28 +646,38 @@ impl App {
             if ui
                 .add_enabled(
                     self.profile != self.saved,
-                    egui::Button::new("Descartar cambios locales"),
+                    egui::Button::new(
+                        lang.text("Discard local changes", "Descartar cambios locales"),
+                    ),
                 )
                 .clicked()
             {
                 self.profile = self.saved.clone();
-                self.notice = Some("Cambios locales descartados".into());
+                self.notice = Some(
+                    lang.text("Local changes discarded", "Cambios locales descartados")
+                        .into(),
+                );
             }
         });
         if let Some(snapshot) = &self.profile.device_snapshot {
             ui.add_space(5.0);
             ui.weak(format!(
-                "Instantánea guardada: FW {} · {}",
-                snapshot.identity.firmware, snapshot.identity.region
+                "{} · FW {} · {}",
+                lang.text("Saved snapshot", "Instantánea guardada"),
+                snapshot.identity.firmware,
+                snapshot.identity.region
             ));
         }
         ui.add_space(24.0);
         ui.separator();
         ui.add_space(12.0);
-        ui.label(RichText::new("Memoria interna").strong());
+        ui.label(RichText::new(lang.text("Onboard memory", "Memoria interna")).strong());
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(self.can_read_memory(), egui::Button::new("Leer ranuras"))
+                .add_enabled(
+                    self.can_read_memory(),
+                    egui::Button::new(lang.text("Read slots", "Leer ranuras")),
+                )
                 .clicked()
                 && self.command(Command::ProfileSlots)
             {
@@ -594,7 +687,10 @@ impl App {
             if self.memory_pending {
                 ui.spinner();
             } else if self.monitor != Monitor::Off {
-                ui.weak("Detén el monitor para consultar la memoria.");
+                ui.weak(lang.text(
+                    "Stop the monitor to read onboard memory.",
+                    "Detén el monitor para consultar la memoria.",
+                ));
             }
         });
         for slot in &self.slots {
@@ -603,23 +699,32 @@ impl App {
     }
 
     fn performance(&self, ui: &mut egui::Ui) {
+        let lang = self.language;
         let polling = self.snapshot.as_ref().and_then(|item| item.polling_hz);
         ui.label(format!(
-            "Polling configurado: {}",
-            polling.map_or_else(|| "pendiente de lectura".into(), |hz| format!("{hz} Hz"))
+            "{} · {}",
+            lang.text("Configured polling rate", "Polling configurado"),
+            polling.map_or_else(
+                || lang.text("pending", "pendiente de lectura").into(),
+                |hz| format!("{hz} Hz")
+            )
         ));
-        ui.weak("Usa Read from Device para consultar el valor. El hardware admite hasta 8000 Hz.");
+        ui.weak(lang.text("Use Read from Device to check the configured rate. The keyboard supports up to 8000 Hz.", "Usa Leer del teclado para consultar el valor. El hardware admite hasta 8000 Hz."));
         ui.add_space(14.0);
-        ui.weak("Cambiar la frecuencia, Game Mode y el bloqueo de Win requiere verificar su efecto y alcance por perfil.");
+        ui.weak(lang.text("Changing the polling rate, Game Mode and the Windows-key lock requires testing how they behave per profile.", "Cambiar la frecuencia, el modo Juego y el bloqueo de Win requiere verificar su efecto y alcance por perfil."));
     }
 
     fn diagnostics(&mut self, ui: &mut egui::Ui) {
+        let lang = self.language;
         ui.horizontal(|ui| {
-            ui.label("Colecciones HID detectadas por Windows");
+            ui.label(lang.text(
+                "HID collections detected by Windows",
+                "Colecciones HID detectadas por Windows",
+            ));
             if ui
                 .add_enabled(
                     self.monitor == Monitor::Off,
-                    egui::Button::new("Volver a enumerar"),
+                    egui::Button::new(lang.text("Rescan", "Volver a enumerar")),
                 )
                 .clicked()
             {
@@ -630,14 +735,22 @@ impl App {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         if self.interfaces.is_empty() {
-            ui.weak("Conecta el K70 PRO TKL por USB para ver sus colecciones.");
+            ui.weak(lang.text(
+                "Connect the K70 PRO TKL by USB to see its collections.",
+                "Conecta el K70 PRO TKL por USB para ver sus colecciones.",
+            ));
             return;
         }
         egui::Grid::new("hid-interfaces")
             .striped(true)
             .show(ui, |ui| {
                 for text in [
-                    "Interfaz", "Usage", "Entrada", "Salida", "Feature", "Función",
+                    lang.text("Interface", "Interfaz"),
+                    "Usage",
+                    lang.text("Input", "Entrada"),
+                    lang.text("Output", "Salida"),
+                    "Feature",
+                    lang.text("Role", "Función"),
                 ] {
                     ui.strong(text);
                 }
@@ -662,9 +775,12 @@ impl App {
                     if row.control {
                         ui.colored_label(self.accent(), "Control");
                     } else if let Some(error) = &row.error {
-                        ui.label("Caps no disponibles").on_hover_text(error);
+                        ui.label(
+                            lang.text("Capabilities unavailable", "Capacidades no disponibles"),
+                        )
+                        .on_hover_text(error);
                     } else {
-                        ui.weak("Enumerada");
+                        ui.weak(lang.text("Detected", "Detectada"));
                     }
                     ui.end_row();
                 }
@@ -672,22 +788,23 @@ impl App {
     }
 
     fn page(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(self.page.name()).size(29.0).strong());
+        let lang = self.language;
+        ui.label(RichText::new(self.page.name(lang)).size(29.0).strong());
         ui.add_space(12.0);
         match self.page {
             Page::Actuation => self.actuation(ui),
             Page::Rapid => {
-                ui.label("Los umbrales de pulsación, liberación, reset y Dual Actuation requieren capturas de iCUE y validación por tecla.");
+                ui.label(lang.text("Press, release, reset and Dual Actuation thresholds require iCUE captures and per-key testing.", "Los umbrales de pulsación, liberación, reset y Dual Actuation requieren capturas de iCUE y validación por tecla."));
             }
             Page::FlashTap => {
-                ui.label("El par de teclas y la prioridad SOCD requieren validar el protocolo de la versión de firmware.");
+                ui.label(lang.text("Key pairs and SOCD priority require protocol validation for this firmware.", "El par de teclas y la prioridad SOCD requieren validar el protocolo de la versión de firmware."));
             }
             Page::Rgb => {
-                ui.label("Los efectos hardware necesitan la secuencia de guardado en memoria interna. Los efectos software requieren un flujo continuo de la aplicación.");
+                ui.label(lang.text("Onboard effects require the memory save sequence. Software effects require the application to stream updates.", "Los efectos hardware necesitan la secuencia de guardado en memoria interna. Los efectos software requieren un flujo continuo de la aplicación."));
             }
             Page::Performance => self.performance(ui),
             Page::Mapping => {
-                ui.label("La asignación de teclas y macros requiere capturas para comprobar la lectura, la escritura y su efecto por perfil.");
+                ui.label(lang.text("Key assignments and macros require captures to verify reads, writes and per-profile behavior.", "La asignación de teclas y macros requiere capturas para comprobar la lectura, la escritura y su efecto por perfil."));
             }
             Page::Profiles => self.profiles(ui),
             Page::Diagnostics => self.diagnostics(ui),
@@ -709,13 +826,14 @@ impl eframe::App for App {
             .resizable(false)
             .frame(Frame::new().fill(ui.visuals().window_fill).inner_margin(16))
             .show(ui, |ui| self.header(ui));
+        let lang = self.language;
         egui::Panel::left("nav")
             .resizable(false)
             .exact_size(156.0)
             .frame(Frame::new().fill(ui.visuals().window_fill).inner_margin(10))
             .show(ui, |ui| {
                 for page in Page::ALL {
-                    let button = egui::Button::selectable(self.page == page, page.name());
+                    let button = egui::Button::selectable(self.page == page, page.name(lang));
                     if ui.add_sized([ui.available_width(), 31.0], button).clicked() {
                         self.page = page;
                     }
@@ -725,12 +843,12 @@ impl eframe::App for App {
             .frame(Frame::new().fill(ui.visuals().window_fill).inner_margin(10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.weak("Modo de solo lectura");
+                    ui.weak(lang.text("Read-only mode", "Modo de solo lectura"));
                     ui.with_layout(UiLayout::right_to_left(Align::Center), |ui| {
-                        ui.add_enabled(false, egui::Button::new("Save to Device"))
-                            .on_disabled_hover_text("La escritura en memoria interna requiere validación física.");
-                        ui.add_enabled(false, egui::Button::new("Apply"))
-                            .on_disabled_hover_text("La escritura de ajustes requiere validación física en este firmware.");
+                        ui.add_enabled(false, egui::Button::new(lang.text("Save to Device", "Guardar en el teclado")))
+                            .on_disabled_hover_text(lang.text("Writing to onboard memory requires hardware validation.", "La escritura en memoria interna requiere validación física."));
+                        ui.add_enabled(false, egui::Button::new(lang.text("Apply", "Aplicar")))
+                            .on_disabled_hover_text(lang.text("Writing settings requires hardware validation for this firmware.", "La escritura de ajustes requiere validación física en este firmware."));
                     });
                 });
             });

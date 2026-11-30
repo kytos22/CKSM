@@ -28,7 +28,7 @@ impl Layout {
     pub fn label(self) -> &'static str {
         match self {
             Self::Ansi => "ANSI US",
-            Self::IsoEs => "ISO español",
+            Self::IsoEs => "Spanish ISO",
             Self::Jis => "JIS",
         }
     }
@@ -55,7 +55,7 @@ impl Default for WorkspaceProfile {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA,
-            name: "Mi perfil".into(),
+            name: "My profile".into(),
             layout: Layout::IsoEs,
             selected_usages: BTreeSet::new(),
             device_snapshot: None,
@@ -65,19 +65,17 @@ impl Default for WorkspaceProfile {
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("la versión {0} del perfil JSON no es compatible")]
+    #[error("JSON profile version {0} is unsupported")]
     Schema(u32),
-    #[error(
-        "el nombre del perfil debe tener entre 1 y 80 caracteres y carecer de caracteres de control"
-    )]
+    #[error("The profile name must contain 1 to 80 characters without control characters")]
     Name,
-    #[error("la selección de teclas contiene usos fuera de rango")]
+    #[error("The key selection contains out-of-range usage IDs")]
     Keys,
-    #[error("la identidad o el polling rate guardado no son válidos para este modelo")]
+    #[error("The saved identity or polling rate is invalid for this model")]
     Device,
-    #[error("el perfil supera el límite de {MAX_BYTES} bytes")]
+    #[error("The profile exceeds the {MAX_BYTES}-byte limit")]
     Size,
-    #[error("ya existe el archivo de destino")]
+    #[error("The destination file already exists")]
     Exists,
     #[error(transparent)]
     Io(#[from] io::Error),

@@ -1,3 +1,4 @@
+use crate::language::Language;
 use corsair_devices::KeyTravel;
 use corsair_profiles::Layout;
 use eframe::egui::{
@@ -209,6 +210,7 @@ pub fn show(
     travel: &BTreeMap<u16, KeyTravel>,
     pressed: &BTreeSet<u16>,
     accent: Color32,
+    lang: Language,
 ) {
     let unit = (ui.available_width() / 18.5).clamp(22.0, 54.0);
     egui::ScrollArea::horizontal().show(ui, |ui| {
@@ -216,7 +218,7 @@ pub fn show(
         let (surface, _) = ui.allocate_exact_size(size, Sense::hover());
         let visuals = ui.visuals();
         for (column, label, diameter) in [
-            (16.0, "Juego", 0.68),
+            (16.0, lang.text("Game", "Juego"), 0.68),
             (17.0, "Media", 0.68),
             (18.0, "Dial", 0.90),
         ] {
@@ -236,6 +238,19 @@ pub fn show(
             );
         }
         each_key(layout, |x, y, (usage, label, width), iso_enter| {
+            let label = match usage {
+                0x2a => lang.text("Backspace", "Retroceso"),
+                0x2c => lang.text("Space", "Espacio"),
+                0x39 => lang.text("Caps Lock", "Bloq Mayús"),
+                0x4a => lang.text("Home", "Inicio"),
+                0x4b => lang.text("Pg Up", "Re Pág"),
+                0x4c => lang.text("Del", "Supr"),
+                0x4d => lang.text("End", "Fin"),
+                0x4e => lang.text("Pg Dn", "Av Pág"),
+                0x65 => lang.text("Menu", "Menú"),
+                0xe1 | 0xe5 => lang.text("Shift", "Mayús"),
+                _ => label,
+            };
             let top = Pos2::new(surface.min.x + x * unit, surface.min.y + y * unit);
             let box_at = |origin, width| {
                 Rect::from_min_size(origin, Vec2::new(width * unit, unit)).shrink(2.0)
@@ -324,7 +339,7 @@ pub fn show(
                 |sample| format!("{label} · {:.1} mm", f32::from(sample.tenths_mm) / 10.0),
             );
             if is_pressed {
-                tooltip.push_str(" · Pulsada");
+                tooltip.push_str(lang.text(" · Pressed", " · Pulsada"));
             }
             top_response.on_hover_text(tooltip.clone());
             if let Some(response) = lower_response {

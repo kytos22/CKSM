@@ -2,10 +2,10 @@ $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     cargo fmt --all -- --check
-    if ($LASTEXITCODE) { throw 'Encontrado código sin formatear' }
+    if ($LASTEXITCODE) { throw 'Rust formatting check failed' }
     cargo clippy --locked --workspace --all-targets -- -D warnings
-    if ($LASTEXITCODE) { throw 'Clippy falló' }
+    if ($LASTEXITCODE) { throw 'Clippy failed' }
     cargo test --locked --workspace
-    if ($LASTEXITCODE) { throw 'Las pruebas fallaron' }
+    if ($LASTEXITCODE) { throw 'Tests failed' }
 }
 finally { Pop-Location }

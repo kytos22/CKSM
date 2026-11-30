@@ -64,21 +64,21 @@ impl Read {
 pub enum Error {
     #[error(transparent)]
     Hid(#[from] corsair_hid::Error),
-    #[error("la sesión debe reabrirse después de un error")]
+    #[error("Reopen the session after an error")]
     BrokenSession,
-    #[error("respuesta HID de {0} bytes, se esperaban {REPORT_BYTES}")]
+    #[error("Received a {0}-byte HID response. Expected {REPORT_BYTES} bytes")]
     Length(usize),
-    #[error("cabecera Bragi inesperada {0:02x?}")]
+    #[error("Unexpected Bragi header {0:02x?}")]
     Header([u8; 4]),
-    #[error("Bragi devolvió el estado 0x{0:02x}")]
+    #[error("Bragi returned status 0x{0:02x}")]
     Status(u8),
-    #[error("el recurso Bragi 0x{resource:04x} declara {size} bytes (límite de lectura {max})")]
+    #[error("Bragi resource 0x{resource:04x} declares {size} bytes (read limit {max})")]
     ResourceSize { resource: u16, size: u32, max: u16 },
-    #[error("datos de sensores fuera de rango o longitud incorrecta")]
+    #[error("Sensor data is out of range or has the wrong length")]
     SensorData,
-    #[error("código de polling desconocido: {0}")]
+    #[error("Unknown polling rate code: {0}")]
     UnknownRate(u32),
-    #[error("{0} Hz no es un polling rate documentado")]
+    #[error("{0} Hz is not a documented polling rate")]
     InvalidRate(u16),
 }
 

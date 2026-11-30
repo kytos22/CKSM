@@ -7,9 +7,9 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CalibrationError {
-    #[error("los límites inferiores de calibración cambiaron durante la lectura")]
+    #[error("The lower calibration bounds changed during the read")]
     Unstable,
-    #[error("calibración inválida para la posición {0}")]
+    #[error("Invalid calibration for position {0}")]
     InvalidSlot(usize),
 }
 

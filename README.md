@@ -1,19 +1,23 @@
 # CKSM — Corsair Keyboard Standalone Manager
 
-CKSM es una aplicación de escritorio y una CLI portables para teclados Corsair, escritas en Rust para Windows 11 x64. El soporte inicial se centra en el **Corsair K70 PRO TKL Hall Effect** conectado por USB (`1B1C:2B14`). La lectura de memoria interna y de pulsaciones se verificó en la variante ISO con firmware `1.12.54`.
+English | [Español](docs/es/README.md)
 
-CKSM consulta identidad, firmware, distribución física, polling, recorrido magnético y actuación primaria guardada en cada ranura. La edición y el guardado en el teclado siguen en desarrollo. [Matriz de compatibilidad](COMPATIBILITY.md) · [Protocolo](PROTOCOL.md)
+CKSM is a portable Rust desktop application and CLI for Corsair keyboards on Windows 11 x64. Initial support is for the wired **Corsair K70 PRO TKL Hall Effect** (`1B1C:2B14`). Onboard memory and key press reads have been verified on the ISO variant running firmware `1.12.54`.
 
-## Ejecutar
+CKSM reads the keyboard identity, firmware, physical layout, polling rate, magnetic travel and primary actuation stored in each slot. Editing and saving settings to the keyboard are still in development. [Compatibility matrix](COMPATIBILITY.md) · [USB protocol](PROTOCOL.md)
 
-Extrae el paquete portable en una carpeta con acceso de escritura. Abre **cksm.exe** para usar el monitor, los perfiles locales y Diagnostics. Conecta el teclado por cable y cierra iCUE, SignalRGB, OpenRGB o HallJoy si alguno tiene abierta su colección HID. El programa usa el controlador HID de Windows. [Descargar la última release](https://github.com/kytos22/CKSM/releases/latest)
+## Run CKSM
 
-- **Read from Device** consulta firmware, región y polling. La detección de conexión es pasiva y funciona antes de pulsarlo.
-- **Iniciar monitor** muestra el recorrido magnético con una barra. En ISO con firmware 1.12.54, un contorno iluminado marca las pulsaciones que confirma el teclado en las teclas con mapa digital. Mantén Ctrl o Mayús para seleccionar varias teclas. La lectura continúa hasta detener el monitor o cerrar la ventana.
-- **Profiles → Leer ranuras** muestra las cinco ranuras y sus nombres. En **Actuation**, elige una ranura y pulsa **Leer actuación** para consultar la tabla guardada. Detén el monitor antes de consultar la memoria.
-- **Export Profile** guarda la distribución elegida, la selección y una instantánea de diagnóstico opcional. Usa un archivo nuevo. **Restore Backup** carga ese JSON en la sesión local. Los botones de escritura al dispositivo aparecen desactivados.
+Extract the portable package to a writable folder and open **cksm.exe**. Connect the keyboard by USB. Close iCUE, SignalRGB, OpenRGB or HallJoy if they are using the HID control collection. CKSM uses the Windows HID driver. [Download the latest release](https://github.com/kytos22/CKSM/releases/latest)
 
-Desde PowerShell, en la carpeta de los ejecutables:
+Use the **English / Español** menu in the top-right corner to change the interface language. CKSM saves the choice to `cksm-language.txt` next to the executable. The language setting and the physical keyboard layout are independent. The CLI help is in English. [Spanish CLI examples and guides](docs/es/README.md)
+
+- **Read from Device** reads the firmware, physical layout and polling rate. USB detection starts automatically.
+- **Start monitor** shows magnetic travel as a bar. On ISO firmware 1.12.54, the outline lights up on supported keys when the keyboard reports a press. Hold Ctrl or Shift to select multiple keys. Reads continue until you stop the monitor or close the window.
+- **Profiles → Read slots** shows the five slots and their names. In **Actuation**, select a slot and choose **Read actuation** to inspect its stored table. Stop the monitor before reading onboard memory.
+- **Export Profile** saves the layout, key selection and an optional diagnostic snapshot in a new JSON file. **Restore Backup** loads that JSON into the local session. The device write buttons are currently disabled.
+
+From PowerShell in the folder containing the executables:
 
 ```powershell
 .\cksm-cli.exe list
@@ -25,18 +29,18 @@ Desde PowerShell, en la carpeta de los ejecutables:
 .\cksm-cli.exe monitor-analog --seconds 10 --hz 20
 .\cksm-cli.exe profiles list
 .\cksm-cli.exe actuation read --slot 1
-.\cksm-cli.exe profiles backup .\k70-diagnostico.json
-.\cksm-cli.exe profiles restore .\k70-diagnostico.json
+.\cksm-cli.exe profiles backup .\k70-diagnostics.json
+.\cksm-cli.exe profiles restore .\k70-diagnostics.json
 .\cksm-cli.exe dry-run polling-rate 8000
 ```
 
-`actuation read` usa la primera ranura si se omite `--slot`. En el JSON, `tenths_mm` se expresa en décimas de milímetro y el identificador de W es `key_id: 26` (`0x1A`). La tabla se devuelve completa, con las posiciones adicionales que almacena el firmware. `rapid-trigger read` indica que su lectura sigue pendiente. `monitor-analog` imprime cambios y liberaciones. Con `--all` incluye todas las posiciones en cada muestra.
+`actuation read` defaults to the first slot. In its JSON output, `tenths_mm` is measured in tenths of a millimeter and W is `key_id: 26` (`0x1A`). The output includes the complete table and any extra entries stored by the firmware. `rapid-trigger read` reports that the feature is still under investigation. `monitor-analog` reports changes and releases. Use `--all` to include every position in every sample.
 
-## Compilar
+## Build
 
-Usa Windows 11 x64, Rust estable 1.100.1 y el entorno de compilación C++ x64 de Visual Studio Build Tools con Windows SDK. Cargo consulta el registro para la primera compilación. Los binarios usan CRT estático y el controlador HID del sistema. El workspace mantiene fijadas las dependencias en Cargo.lock.
+Use Windows 11 x64, Rust 1.100.1 and the x64 C++ tools from Visual Studio Build Tools with the Windows SDK. Cargo accesses the registry on the first build. The binaries use a static C runtime and the system HID driver. `Cargo.lock` pins workspace dependencies.
 
-Cada ejecución de `Build.ps1` genera una versión con la base de `Cargo.toml`, la fecha y hora UTC y un sufijo único. Esa versión aparece en el título de la ventana, en `cksm-cli.exe --version` y en `VERSION.txt` dentro del ZIP portable. Las compilaciones directas con Cargo se identifican con `+dev`.
+Each run of `Build.ps1` produces a version with the base from `Cargo.toml`, a UTC timestamp and a unique suffix. It appears in the window title, in `cksm-cli.exe --version` and in `VERSION.txt` inside the portable ZIP. Direct Cargo builds use `+dev`.
 
 ```powershell
 pwsh -File .\scripts\Test.ps1
@@ -45,26 +49,26 @@ pwsh -File .\scripts\Run.ps1
 pwsh -File .\scripts\Run.ps1 -Cli diagnose --probe
 ```
 
-O directamente con Cargo:
+The scripts use the following Cargo commands:
 
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo build --locked --release --workspace
+cargo build --locked --release --workspace --target x86_64-pc-windows-msvc
 ```
 
-La aplicación usa eframe 0.37 con Glow, hidapi 2.6.7 con backend nativo Windows para descubrimiento y notificaciones, y windows-sys para los intercambios Win32 con plazos. No requiere iCUE, conexión a Internet, permisos de administrador ni un servicio para su uso normal. La detección de conexión consulta metadatos HID cada tres segundos y el trabajador pide redibujar cuando cambia el estado. Con el monitor activo se consulta el recorrido a un máximo nominal de 30 veces por segundo y se lee el último estado de pulsación notificado. El análisis de capturas es offline y se distribuye en la CLI.
+CKSM uses eframe 0.37 with Glow, hidapi 2.6.7 with its native Windows backend for discovery and notifications, and windows-sys for timed Win32 I/O. Normal operation requires neither iCUE, Internet access, administrator permissions nor a background service. Connection detection polls HID metadata every three seconds, and the worker requests a redraw when device state changes. The active monitor queries travel at up to a nominal 30 Hz and reads the latest reported key state. Capture analysis runs offline in the CLI.
 
-| Crate | Responsabilidad |
+| Crate | Responsibility |
 | --- | --- |
-| corsair-hid | Descubrimiento HID, identificación de colecciones, I/O Win32 y plazos |
-| corsair-protocol | Informes Bragi, validación de respuestas y sesión |
-| corsair-devices | Identidad K70, firmware, mapa regional, recorrido y lectura de memoria interna |
-| corsair-profiles | JSON local versionado, validación y publicación sin sobreescritura |
-| corsair-cli | Diagnóstico, monitor, dry-run y comparación de capturas |
-| corsair-gui | Interfaz nativa, teclado interactivo y trabajador HID |
+| corsair-hid | HID discovery, collection identification, Win32 I/O and timeouts |
+| corsair-protocol | Bragi reports, response validation and sessions |
+| corsair-devices | K70 identity, firmware, layout maps, travel and onboard reads |
+| corsair-profiles | Versioned local JSON, validation and export without overwriting existing files |
+| corsair-cli | Diagnostics, monitor, dry runs and capture comparison |
+| corsair-gui | Native interface, interactive keyboard and HID worker |
 
-El workflow de GitHub Actions verifica y empaqueta en Windows. Una etiqueta `v*` publica el ZIP portable y el archivo fuente cuando el workflow se ejecuta en un repositorio de GitHub.
+GitHub Actions tests and packages the Windows build. A tag beginning with `v` publishes the portable ZIP and source archive.
 
-Consulta [CAPTURES.md](CAPTURES.md) para estudiar Device Memory Mode y [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) para las atribuciones.
+[Device Memory Mode capture guide](CAPTURES.md) · [Third-party licenses](THIRD_PARTY_LICENSES.md)

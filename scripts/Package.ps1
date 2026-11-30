@@ -19,18 +19,20 @@ foreach ($file in @('cksm-cli.exe', 'cksm.exe')) {
 }
 $versionLine = & (Join-Path $bundle 'cksm-cli.exe') --version
 if ($LASTEXITCODE -or $versionLine -notmatch '^cksm-cli (\S+)$') {
-    throw 'No se pudo leer la versión de la compilación'
+    throw 'Could not read the build version'
 }
 Set-Content -LiteralPath (Join-Path $bundle 'VERSION.txt') -Value $Matches[1] -Encoding ascii
-foreach ($file in @('README.md', 'PROTOCOL.md', 'COMPATIBILITY.md', 'CAPTURES.md', 'LICENSE', 'THIRD_PARTY_LICENSES.md')) {
+$documents = @('README.md', 'PROTOCOL.md', 'COMPATIBILITY.md', 'CAPTURES.md', 'LICENSE', 'THIRD_PARTY_LICENSES.md')
+foreach ($file in $documents) {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $bundle
 }
+Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $bundle -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $repo 'notices') -Destination $licenses -Recurse -Force
 
 Push-Location $repo
 try {
     $lines = cargo tree --locked --target x86_64-pc-windows-msvc --edges normal,build --prefix none --format '{p}|{l}'
-    if ($LASTEXITCODE) { throw 'No se pudieron resolver los avisos de dependencias' }
+    if ($LASTEXITCODE) { throw 'Could not resolve dependency notices' }
 }
 finally { Pop-Location }
 
@@ -43,7 +45,7 @@ $index = foreach ($line in $lines) {
     $source = $registries | ForEach-Object { Join-Path $_.FullName $crate } |
         Where-Object { Test-Path -LiteralPath $_ -PathType Container } |
         Select-Object -First 1
-    if (!$source) { throw "Dependencia ausente en el caché de Cargo: $crate" }
+    if (!$source) { throw "Dependency missing from the Cargo cache: $crate" }
     $destination = Join-Path $licenses $crate
     $notices = Get-ChildItem -LiteralPath $source -File -Recurse |
         Where-Object Name -Match '(?i)^(licen[cs]e|copying|notice|copyright|unlicense|ofl|ubuntu font licence|ulf)([._-]|$)'
@@ -58,7 +60,9 @@ $index = foreach ($line in $lines) {
 $index | Sort-Object -Unique | Set-Content -LiteralPath (Join-Path $licenses 'INDEX.txt') -Encoding utf8
 $archiveName = "$bundleName.zip"
 $archive = Join-Path $OutputDirectory $archiveName
-tar.exe -a -cf $archive -C $OutputDirectory $bundleName
-if ($LASTEXITCODE) { throw 'No se pudo generar el ZIP portable' }
+$contents = @('cksm.exe', 'cksm-cli.exe', 'VERSION.txt', 'licenses', 'docs') + $documents
+$entries = $contents | ForEach-Object { "$bundleName/$_" }
+tar.exe -a -cf $archive -C $OutputDirectory @entries
+if ($LASTEXITCODE) { throw 'Could not create the portable ZIP' }
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $archiveName" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii

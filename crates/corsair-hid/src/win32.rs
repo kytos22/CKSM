@@ -178,7 +178,7 @@ impl InputReports {
         api.open_path(&path)
             .map(Self)
             .map_err(|err| Error::InputReport {
-                operation: "abrir la colección de notificaciones HID",
+                operation: "Open the HID notification collection",
                 details: err.to_string(),
             })
     }
@@ -188,7 +188,7 @@ impl InputReports {
         self.0
             .read_timeout(report, 0)
             .map_err(|err| Error::InputReport {
-                operation: "leer la notificación HID",
+                operation: "Read the HID notification",
                 details: err.to_string(),
             })
     }
@@ -317,14 +317,14 @@ impl Transport for Native {
         let handle = self.handle.as_ref().ok_or(Error::Closed)?;
         if request.len() != usize::from(self.caps.output_bytes) {
             return Err(Error::Short {
-                operation: "informe de salida",
+                operation: "output report",
                 expected: self.caps.output_bytes.into(),
                 actual: request.len(),
             });
         }
         if reply.len() != usize::from(self.caps.input_bytes) {
             return Err(Error::Short {
-                operation: "informe de entrada",
+                operation: "input report",
                 expected: self.caps.input_bytes.into(),
                 actual: reply.len(),
             });

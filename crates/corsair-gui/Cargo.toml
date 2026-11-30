@@ -18,3 +18,4 @@ corsair-devices.workspace = true
 corsair-hid.workspace = true
 corsair-profiles.workspace = true
 eframe.workspace = true
+tempfile.workspace = true

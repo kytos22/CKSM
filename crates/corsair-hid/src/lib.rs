@@ -37,9 +37,9 @@ pub struct Caps {
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("el transporte HID nativo está disponible en Windows")]
+    #[error("The native HID transport is available on Windows")]
     UnsupportedOs,
-    #[error("enumeración HID: {0}")]
+    #[error("HID enumeration: {0}")]
     Enumeration(String),
     #[error("{operation}: {details}")]
     InputReport {
@@ -51,19 +51,19 @@ pub enum Error {
         operation: &'static str,
         source: io::Error,
     },
-    #[error("{0}: tiempo de espera agotado")]
+    #[error("{0}: timed out")]
     Timeout(&'static str),
-    #[error("{operation}: se recibieron {actual} bytes, se esperaban {expected}")]
+    #[error("{operation}: received {actual} bytes, expected {expected}")]
     Short {
         operation: &'static str,
         actual: usize,
         expected: usize,
     },
-    #[error("el handle no coincide con la colección HID seleccionada")]
+    #[error("The handle does not match the selected HID collection")]
     WrongCollection,
-    #[error("la ruta HID no es válida")]
+    #[error("Invalid HID path")]
     InvalidPath,
-    #[error("la sesión HID debe reabrirse después de un error")]
+    #[error("Reopen the HID session after an error")]
     Closed,
 }
 

@@ -148,7 +148,7 @@ fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>
                         digital = match DigitalKeys::connect(&identity) {
                             Ok(reader) => Some(reader),
                             Err(error) => {
-                                notify(Event::Notice(format!("Pulsaciones: {error}")));
+                                notify(Event::Notice(format!("Key presses: {error}")));
                                 None
                             }
                         };
@@ -204,7 +204,7 @@ fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>
                             Err(error) => {
                                 digital = None;
                                 notify(Event::Pressed(Vec::new()));
-                                notify(Event::Notice(format!("Pulsaciones: {error}")));
+                                notify(Event::Notice(format!("Key presses: {error}")));
                             }
                         }
                     }

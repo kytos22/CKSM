@@ -49,7 +49,7 @@ impl fmt::Display for Region {
             Self::Ansi => f.write_str("ANSI"),
             Self::Iso => f.write_str("ISO"),
             Self::Jis => f.write_str("JIS"),
-            Self::Other(code) => write!(f, "Región {code}"),
+            Self::Other(code) => write!(f, "Layout code {code}"),
         }
     }
 }
@@ -86,31 +86,29 @@ pub enum Error {
     Protocol(#[from] corsair_protocol::Error),
     #[error(transparent)]
     Calibration(#[from] mapper::CalibrationError),
-    #[error("no se encontró {MODEL} (1B1C:2B14) por USB")]
+    #[error("{MODEL} (1B1C:2B14) was not found on USB")]
     NoDevice,
-    #[error(
-        "no se encontró una única colección de control IF1 FF42:0001 con informes de 257 bytes"
-    )]
+    #[error("Expected exactly one IF1 FF42:0001 control collection with 257-byte reports")]
     Control,
-    #[error("la identidad Bragi no coincide con 1B1C:2B14")]
+    #[error("The Bragi identity does not match 1B1C:2B14")]
     WrongIdentity,
-    #[error("la operación requiere firmware {KNOWN_FIRMWARE}; detectado {0}")]
+    #[error("This operation requires firmware {KNOWN_FIRMWARE}. Detected {0}")]
     Firmware(Firmware),
-    #[error("mapa analógico no disponible para {0}")]
+    #[error("The analog map is unavailable for {0}")]
     Region(Region),
-    #[error("lectura de pulsaciones validada para ISO; detectado {0}")]
+    #[error("Digital key reads are verified for ISO. Detected {0}")]
     DigitalRegion(Region),
-    #[error("no se encontró una única colección MI_02 FF42:0002 con informes de 65 bytes")]
+    #[error("Expected exactly one MI_02 FF42:0002 collection with 65-byte reports")]
     DigitalCollection,
-    #[error("notificación de pulsaciones de {0} bytes, se esperaban 64")]
+    #[error("Received a {0}-byte key notification. Expected 64 bytes")]
     DigitalLength(usize),
-    #[error("lectura de memoria interna validada para ISO; detectado {0}")]
+    #[error("Onboard memory reads are verified for ISO. Detected {0}")]
     MemoryRegion(Region),
-    #[error("ranura {0} fuera del intervalo 1–5")]
+    #[error("Slot {0} is outside the range 1–5")]
     InvalidSlot(u8),
-    #[error("formato de memoria interna inesperado en el recurso 0x{0:04x}")]
+    #[error("Unexpected onboard memory format in resource 0x{0:04x}")]
     MemoryFormat(u16),
-    #[error("cierra las aplicaciones que podrían usar la colección de control: {0}")]
+    #[error("Close the applications that may be using the control collection: {0}")]
     Conflict(String),
 }
 
