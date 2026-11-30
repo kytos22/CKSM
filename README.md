@@ -1,10 +1,12 @@
-# Corsair K70 PRO TKL Configurator
+# CKSM — Corsair Keyboard Standalone Manager
 
-Aplicación y CLI portables de diagnóstico para Windows 11 x64, escritas en Rust. Consulta identidad, firmware, distribución física, polling configurado, recorrido magnético y actuación primaria guardada por ranura. La lectura de memoria interna está validada en el K70 PRO TKL ISO con firmware 1.12.54. La edición y el guardado desde el configurador siguen pendientes de validación. [Matriz de compatibilidad](COMPATIBILITY.md) · [Protocolo](PROTOCOL.md).
+CKSM es una aplicación de escritorio y una CLI portables para teclados Corsair, escritas en Rust para Windows 11 x64. El soporte inicial se centra en el **Corsair K70 PRO TKL Hall Effect** conectado por USB (`1B1C:2B14`). La lectura de memoria interna y de pulsaciones se verificó en la variante ISO con firmware `1.12.54`.
+
+CKSM consulta identidad, firmware, distribución física, polling, recorrido magnético y actuación primaria guardada en cada ranura. La edición y el guardado en el teclado siguen en desarrollo. [Matriz de compatibilidad](COMPATIBILITY.md) · [Protocolo](PROTOCOL.md)
 
 ## Ejecutar
 
-Extrae el paquete portable en una carpeta con acceso de escritura. Abre **corsair-gui.exe** para usar el monitor, los perfiles locales y Diagnostics. Conecta el teclado por cable y cierra iCUE, SignalRGB, OpenRGB o HallJoy si alguno tiene abierta su colección HID. El programa usa el controlador HID de Windows.
+Extrae el paquete portable en una carpeta con acceso de escritura. Abre **cksm.exe** para usar el monitor, los perfiles locales y Diagnostics. Conecta el teclado por cable y cierra iCUE, SignalRGB, OpenRGB o HallJoy si alguno tiene abierta su colección HID. El programa usa el controlador HID de Windows. [Descargar la última release](https://github.com/kytos22/CKSM/releases/latest)
 
 - **Read from Device** consulta firmware, región y polling. La detección de conexión es pasiva y funciona antes de pulsarlo.
 - **Iniciar monitor** muestra el recorrido magnético con una barra. En ISO con firmware 1.12.54, un contorno iluminado marca las pulsaciones que confirma el teclado en las teclas con mapa digital. Mantén Ctrl o Mayús para seleccionar varias teclas. La lectura continúa hasta detener el monitor o cerrar la ventana.
@@ -14,18 +16,18 @@ Extrae el paquete portable en una carpeta con acceso de escritura. Abre **corsai
 Desde PowerShell, en la carpeta de los ejecutables:
 
 ```powershell
-.\corsair-cli.exe list
-.\corsair-cli.exe interfaces
-.\corsair-cli.exe diagnose
-.\corsair-cli.exe diagnose --probe
-.\corsair-cli.exe info
-.\corsair-cli.exe polling-rate read
-.\corsair-cli.exe monitor-analog --seconds 10 --hz 20
-.\corsair-cli.exe profiles list
-.\corsair-cli.exe actuation read --slot 1
-.\corsair-cli.exe profiles backup .\k70-diagnostico.json
-.\corsair-cli.exe profiles restore .\k70-diagnostico.json
-.\corsair-cli.exe dry-run polling-rate 8000
+.\cksm-cli.exe list
+.\cksm-cli.exe interfaces
+.\cksm-cli.exe diagnose
+.\cksm-cli.exe diagnose --probe
+.\cksm-cli.exe info
+.\cksm-cli.exe polling-rate read
+.\cksm-cli.exe monitor-analog --seconds 10 --hz 20
+.\cksm-cli.exe profiles list
+.\cksm-cli.exe actuation read --slot 1
+.\cksm-cli.exe profiles backup .\k70-diagnostico.json
+.\cksm-cli.exe profiles restore .\k70-diagnostico.json
+.\cksm-cli.exe dry-run polling-rate 8000
 ```
 
 `actuation read` usa la primera ranura si se omite `--slot`. En el JSON, `tenths_mm` se expresa en décimas de milímetro y el identificador de W es `key_id: 26` (`0x1A`). La tabla se devuelve completa, con las posiciones adicionales que almacena el firmware. `rapid-trigger read` indica que su lectura sigue pendiente. `monitor-analog` imprime cambios y liberaciones. Con `--all` incluye todas las posiciones en cada muestra.
@@ -34,7 +36,7 @@ Desde PowerShell, en la carpeta de los ejecutables:
 
 Usa Windows 11 x64, Rust estable 1.100.1 y el entorno de compilación C++ x64 de Visual Studio Build Tools con Windows SDK. Cargo consulta el registro para la primera compilación. Los binarios usan CRT estático y el controlador HID del sistema. El workspace mantiene fijadas las dependencias en Cargo.lock.
 
-Cada ejecución de `Build.ps1` genera una versión con la base de `Cargo.toml`, la fecha y hora UTC y un sufijo único. Esa versión aparece en el título de la ventana, en `corsair-cli.exe --version` y en `VERSION.txt` dentro del ZIP portable. Las compilaciones directas con Cargo se identifican con `+dev`.
+Cada ejecución de `Build.ps1` genera una versión con la base de `Cargo.toml`, la fecha y hora UTC y un sufijo único. Esa versión aparece en el título de la ventana, en `cksm-cli.exe --version` y en `VERSION.txt` dentro del ZIP portable. Las compilaciones directas con Cargo se identifican con `+dev`.
 
 ```powershell
 pwsh -File .\scripts\Test.ps1

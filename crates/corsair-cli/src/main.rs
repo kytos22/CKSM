@@ -16,8 +16,9 @@ use std::{
 
 #[derive(Parser)]
 #[command(
+    name = "cksm-cli",
     version = APP_VERSION,
-    about = "Diagnóstico Rust para Corsair K70 PRO TKL (1B1C:2B14)"
+    about = "CKSM · Corsair Keyboard Standalone Manager (soporte inicial K70 PRO TKL 1B1C:2B14)"
 )]
 struct Cli {
     /// Escribe diagnóstico técnico en stderr.

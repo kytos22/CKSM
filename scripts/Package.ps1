@@ -9,15 +9,16 @@ if (!$BinaryDirectory) {
     $BinaryDirectory = Join-Path $targetDir 'x86_64-pc-windows-msvc/release'
 }
 New-Item -Path $OutputDirectory -ItemType Directory -Force | Out-Null
-$bundle = Join-Path $OutputDirectory 'corsair-k70-windows-x64'
+$bundleName = 'cksm-windows-x64'
+$bundle = Join-Path $OutputDirectory $bundleName
 New-Item -Path $bundle -ItemType Directory -Force | Out-Null
 $licenses = Join-Path $bundle 'licenses'
 New-Item -Path $licenses -ItemType Directory -Force | Out-Null
-foreach ($file in @('corsair-cli.exe', 'corsair-gui.exe')) {
+foreach ($file in @('cksm-cli.exe', 'cksm.exe')) {
     Copy-Item -LiteralPath (Join-Path $BinaryDirectory $file) -Destination $bundle
 }
-$versionLine = & (Join-Path $bundle 'corsair-cli.exe') --version
-if ($LASTEXITCODE -or $versionLine -notmatch '^corsair-cli (\S+)$') {
+$versionLine = & (Join-Path $bundle 'cksm-cli.exe') --version
+if ($LASTEXITCODE -or $versionLine -notmatch '^cksm-cli (\S+)$') {
     throw 'No se pudo leer la versión de la compilación'
 }
 Set-Content -LiteralPath (Join-Path $bundle 'VERSION.txt') -Value $Matches[1] -Encoding ascii
@@ -55,8 +56,9 @@ $index = foreach ($line in $lines) {
     "$crate | $license | https://crates.io/crates/$name/$version"
 }
 $index | Sort-Object -Unique | Set-Content -LiteralPath (Join-Path $licenses 'INDEX.txt') -Encoding utf8
-$archive = Join-Path $OutputDirectory 'corsair-k70-windows-x64.zip'
-tar.exe -a -cf $archive -C $OutputDirectory 'corsair-k70-windows-x64'
+$archiveName = "$bundleName.zip"
+$archive = Join-Path $OutputDirectory $archiveName
+tar.exe -a -cf $archive -C $OutputDirectory $bundleName
 if ($LASTEXITCODE) { throw 'No se pudo generar el ZIP portable' }
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  corsair-k70-windows-x64.zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
+"$hash  $archiveName" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii

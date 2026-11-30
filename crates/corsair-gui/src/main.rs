@@ -287,7 +287,10 @@ impl App {
     fn header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new("CORSAIR K70 PRO TKL").size(23.0).strong());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("CKSM").size(23.0).strong());
+                    ui.weak("Corsair K70 PRO TKL Hall Effect");
+                });
                 ui.horizontal(|ui| {
                     let status = if self.control_present() {
                         RichText::new(self.status()).color(self.accent())
@@ -744,13 +747,15 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default()
-            .with_title(format!("K70 PRO TKL Configurator · v{APP_VERSION}"))
+            .with_title(format!(
+                "CKSM — Corsair Keyboard Standalone Manager · v{APP_VERSION}"
+            ))
             .with_inner_size([1100., 650.])
             .with_min_inner_size([720., 475.]),
         ..Default::default()
     };
     eframe::run_native(
-        "K70 PRO TKL Configurator",
+        "CKSM",
         options,
         Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
     )

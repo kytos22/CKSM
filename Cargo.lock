@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "corsair-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "corsair-devices"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "corsair-hid",
  "corsair-protocol",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "corsair-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "corsair-devices",
  "corsair-hid",
@@ -398,7 +398,7 @@ dependencies = [
 
 [[package]]
 name = "corsair-hid"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hidapi",
  "serde",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "corsair-profiles"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "corsair-devices",
  "serde",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "corsair-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "corsair-hid",
  "serde",
