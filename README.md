@@ -1,0 +1,68 @@
+# Corsair K70 PRO TKL Configurator
+
+Aplicación y CLI portables de diagnóstico para Windows 11 x64, escritas en Rust. Consulta identidad, firmware, distribución física, polling configurado, recorrido magnético y actuación primaria guardada por ranura. La lectura de memoria interna está validada en el K70 PRO TKL ISO con firmware 1.12.54. La edición y el guardado desde el configurador siguen pendientes de validación. [Matriz de compatibilidad](COMPATIBILITY.md) · [Protocolo](PROTOCOL.md).
+
+## Ejecutar
+
+Extrae el paquete portable en una carpeta con acceso de escritura. Abre **corsair-gui.exe** para usar el monitor, los perfiles locales y Diagnostics. Conecta el teclado por cable y cierra iCUE, SignalRGB, OpenRGB o HallJoy si alguno tiene abierta su colección HID. El programa usa el controlador HID de Windows.
+
+- **Read from Device** consulta firmware, región y polling. La detección de conexión es pasiva y funciona antes de pulsarlo.
+- **Iniciar monitor** muestra el recorrido magnético con una barra. En ISO con firmware 1.12.54, un contorno iluminado marca las pulsaciones que confirma el teclado en las teclas con mapa digital. Mantén Ctrl o Mayús para seleccionar varias teclas. La lectura continúa hasta detener el monitor o cerrar la ventana.
+- **Profiles → Leer ranuras** muestra las cinco ranuras y sus nombres. En **Actuation**, elige una ranura y pulsa **Leer actuación** para consultar la tabla guardada. Detén el monitor antes de consultar la memoria.
+- **Export Profile** guarda la distribución elegida, la selección y una instantánea de diagnóstico opcional. Usa un archivo nuevo. **Restore Backup** carga ese JSON en la sesión local. Los botones de escritura al dispositivo aparecen desactivados.
+
+Desde PowerShell, en la carpeta de los ejecutables:
+
+```powershell
+.\corsair-cli.exe list
+.\corsair-cli.exe interfaces
+.\corsair-cli.exe diagnose
+.\corsair-cli.exe diagnose --probe
+.\corsair-cli.exe info
+.\corsair-cli.exe polling-rate read
+.\corsair-cli.exe monitor-analog --seconds 10 --hz 20
+.\corsair-cli.exe profiles list
+.\corsair-cli.exe actuation read --slot 1
+.\corsair-cli.exe profiles backup .\k70-diagnostico.json
+.\corsair-cli.exe profiles restore .\k70-diagnostico.json
+.\corsair-cli.exe dry-run polling-rate 8000
+```
+
+`actuation read` usa la primera ranura si se omite `--slot`. En el JSON, `tenths_mm` se expresa en décimas de milímetro y el identificador de W es `key_id: 26` (`0x1A`). La tabla se devuelve completa, con las posiciones adicionales que almacena el firmware. `rapid-trigger read` indica que su lectura sigue pendiente. `monitor-analog` imprime cambios y liberaciones. Con `--all` incluye todas las posiciones en cada muestra.
+
+## Compilar
+
+Usa Windows 11 x64, Rust estable 1.100.1 y el entorno de compilación C++ x64 de Visual Studio Build Tools con Windows SDK. Cargo consulta el registro para la primera compilación. Los binarios usan CRT estático y el controlador HID del sistema. El workspace mantiene fijadas las dependencias en Cargo.lock.
+
+Cada ejecución de `Build.ps1` genera una versión con la base de `Cargo.toml`, la fecha y hora UTC y un sufijo único. Esa versión aparece en el título de la ventana, en `corsair-cli.exe --version` y en `VERSION.txt` dentro del ZIP portable. Las compilaciones directas con Cargo se identifican con `+dev`.
+
+```powershell
+pwsh -File .\scripts\Test.ps1
+pwsh -File .\scripts\Build.ps1
+pwsh -File .\scripts\Run.ps1
+pwsh -File .\scripts\Run.ps1 -Cli diagnose --probe
+```
+
+O directamente con Cargo:
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --release --workspace
+```
+
+La aplicación usa eframe 0.37 con Glow, hidapi 2.6.7 con backend nativo Windows para descubrimiento y notificaciones, y windows-sys para los intercambios Win32 con plazos. No requiere iCUE, conexión a Internet, permisos de administrador ni un servicio para su uso normal. La detección de conexión consulta metadatos HID cada tres segundos y el trabajador pide redibujar cuando cambia el estado. Con el monitor activo se consulta el recorrido a un máximo nominal de 30 veces por segundo y se lee el último estado de pulsación notificado. El análisis de capturas es offline y se distribuye en la CLI.
+
+| Crate | Responsabilidad |
+| --- | --- |
+| corsair-hid | Descubrimiento HID, identificación de colecciones, I/O Win32 y plazos |
+| corsair-protocol | Informes Bragi, validación de respuestas y sesión |
+| corsair-devices | Identidad K70, firmware, mapa regional, recorrido y lectura de memoria interna |
+| corsair-profiles | JSON local versionado, validación y publicación sin sobreescritura |
+| corsair-cli | Diagnóstico, monitor, dry-run y comparación de capturas |
+| corsair-gui | Interfaz nativa, teclado interactivo y trabajador HID |
+
+El workflow de GitHub Actions verifica y empaqueta en Windows. Una etiqueta `v*` publica el ZIP portable y el archivo fuente cuando el workflow se ejecuta en un repositorio de GitHub.
+
+Consulta [CAPTURES.md](CAPTURES.md) para estudiar Device Memory Mode y [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) para las atribuciones.
