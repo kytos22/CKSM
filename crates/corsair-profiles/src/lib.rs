@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
+mod actuation;
+
+pub use actuation::ActuationBackup;
 use corsair_devices::{Identity, PID, VID};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeSet,
     fs::File,
@@ -116,6 +119,12 @@ impl WorkspaceProfile {
 }
 
 pub fn load(path: &Path) -> Result<WorkspaceProfile, Error> {
+    let profile: WorkspaceProfile = read_json(path)?;
+    profile.validate()?;
+    Ok(profile)
+}
+
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
     let mut content = Vec::new();
     File::open(path)?
         .take(MAX_BYTES + 1)
@@ -123,13 +132,15 @@ pub fn load(path: &Path) -> Result<WorkspaceProfile, Error> {
     if content.len() as u64 > MAX_BYTES {
         return Err(Error::Size);
     }
-    let profile: WorkspaceProfile = serde_json::from_slice(&content)?;
-    profile.validate()?;
-    Ok(profile)
+    Ok(serde_json::from_slice(&content)?)
 }
 
 pub fn export(path: &Path, profile: &WorkspaceProfile) -> Result<(), Error> {
     profile.validate()?;
+    write_json(path, profile)
+}
+
+fn write_json(path: &Path, profile: &impl Serialize) -> Result<(), Error> {
     let dir = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())

@@ -8,7 +8,9 @@ use corsair_hid::{Caps, Interface, Native, Transport};
 use corsair_protocol::{Firmware, REPORT_BYTES, Read, Session, rate_hz};
 pub use digital::DigitalKeys;
 use mapper::{Calibration, Map};
-pub use memory::{ActuationEntry, ActuationTable, ProfileSlot};
+pub use memory::{
+    ActuationEntry, ActuationTable, ProfileSlot, iso_actuation_key_id, iso_actuation_usage,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;

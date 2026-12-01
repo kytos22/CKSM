@@ -14,7 +14,7 @@ Elige **Español** en el menú **English / Español** de la esquina superior der
 
 - **Leer del teclado** consulta firmware, distribución y polling. La detección de conexión es pasiva y funciona antes de pulsarlo.
 - **Iniciar monitor** muestra el recorrido magnético con una barra. En ISO con firmware 1.12.54, un contorno iluminado marca las pulsaciones que confirma el teclado en las teclas con mapa digital. Mantén Ctrl o Mayús para seleccionar varias teclas. La lectura continúa hasta detener el monitor o cerrar la ventana.
-- **Perfiles → Leer ranuras** muestra las cinco ranuras y sus nombres. En **Actuación**, elige una ranura y pulsa **Leer actuación** para consultar la tabla guardada. Detén el monitor antes de consultar la memoria.
+- **Perfiles → Leer ranuras** muestra las cinco ranuras y sus nombres. En **Actuación**, elige una ranura y pulsa **Leer actuación** para ver los valores guardados por nombre de tecla. Selecciona teclas en el dibujo para filtrar los resultados. Los registros sin correspondencia aparecen en **Registros de firmware sin asignar**. Detén el monitor antes de consultar la memoria.
 - **Exportar perfil** guarda la distribución elegida, la selección y una instantánea de diagnóstico opcional. Usa un archivo nuevo. **Cargar copia** carga ese JSON en la sesión local. Los botones de escritura al dispositivo aparecen desactivados.
 
 Desde PowerShell, en la carpeta de los ejecutables:
@@ -29,12 +29,17 @@ Desde PowerShell, en la carpeta de los ejecutables:
 .\cksm-cli.exe monitor-analog --seconds 10 --hz 20
 .\cksm-cli.exe profiles list
 .\cksm-cli.exe actuation read --slot 1
+.\cksm-cli.exe actuation backup .\actuacion-ranura-1.json --slot 1
+.\cksm-cli.exe actuation verify .\actuacion-ranura-1.json
+.\cksm-cli.exe actuation preview .\actuacion-ranura-1.json --key W --tenths-mm 19
 .\cksm-cli.exe profiles backup .\k70-diagnostico.json
 .\cksm-cli.exe profiles restore .\k70-diagnostico.json
 .\cksm-cli.exe dry-run polling-rate 8000
 ```
 
 `actuation read` usa la primera ranura si se omite `--slot`. En el JSON, `tenths_mm` se expresa en décimas de milímetro y el identificador de W es `key_id: 26` (`0x1A`). La tabla se devuelve completa, con las posiciones adicionales que almacena el firmware. `rapid-trigger read` indica que su lectura sigue pendiente. `monitor-analog` imprime cambios y liberaciones. Con `--all` incluye todas las posiciones en cada muestra.
+
+La copia de actuación guarda la identidad de la ranura y todos los registros de la tabla primaria en su orden original. La verificación compara una lectura nueva con la copia e indica si solo ha variado el orden de los registros. La vista previa abre el JSON local y propone un valor para una sola tecla, sin modificar el teclado ni el archivo de copia.
 
 ## Compilar
 

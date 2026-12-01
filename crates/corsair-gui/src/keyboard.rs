@@ -203,6 +203,42 @@ fn each_key(layout: Layout, mut paint: impl FnMut(f32, f32, Key, bool)) {
     }
 }
 
+fn caption(lang: Language, usage: u16, label: &'static str) -> &'static str {
+    match usage {
+        0x2a => lang.text("Backspace", "Retroceso"),
+        0x2c => lang.text("Space", "Espacio"),
+        0x39 => lang.text("Caps Lock", "Bloq Mayús"),
+        0x4a => lang.text("Home", "Inicio"),
+        0x4b => lang.text("Pg Up", "Re Pág"),
+        0x4c => lang.text("Del", "Supr"),
+        0x4d => lang.text("End", "Fin"),
+        0x4e => lang.text("Pg Dn", "Av Pág"),
+        0x65 => lang.text("Menu", "Menú"),
+        0xe1 | 0xe5 => lang.text("Shift", "Mayús"),
+        _ => label,
+    }
+}
+
+/// Use the same keys and coordinates as the diagram for named lists.
+pub fn named_keys(layout: Layout, lang: Language) -> Vec<(u16, &'static str)> {
+    let mut keys = Vec::new();
+    each_key(layout, |x, y, (usage, label, _), _| {
+        let label = match usage {
+            0xe0 => lang.text("Left Ctrl", "Ctrl izq."),
+            0xe1 => lang.text("Left Shift", "Mayús izq."),
+            0xe2 => lang.text("Left Alt", "Alt izq."),
+            0xe4 => lang.text("Right Ctrl", "Ctrl der."),
+            0xe5 => lang.text("Right Shift", "Mayús der."),
+            _ => caption(lang, usage, label),
+        };
+        keys.push((y, x, usage, label));
+    });
+    keys.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+    keys.into_iter()
+        .map(|(_, _, usage, label)| (usage, label))
+        .collect()
+}
+
 pub fn show(
     ui: &mut egui::Ui,
     layout: Layout,
@@ -238,19 +274,7 @@ pub fn show(
             );
         }
         each_key(layout, |x, y, (usage, label, width), iso_enter| {
-            let label = match usage {
-                0x2a => lang.text("Backspace", "Retroceso"),
-                0x2c => lang.text("Space", "Espacio"),
-                0x39 => lang.text("Caps Lock", "Bloq Mayús"),
-                0x4a => lang.text("Home", "Inicio"),
-                0x4b => lang.text("Pg Up", "Re Pág"),
-                0x4c => lang.text("Del", "Supr"),
-                0x4d => lang.text("End", "Fin"),
-                0x4e => lang.text("Pg Dn", "Av Pág"),
-                0x65 => lang.text("Menu", "Menú"),
-                0xe1 | 0xe5 => lang.text("Shift", "Mayús"),
-                _ => label,
-            };
+            let label = caption(lang, usage, label);
             let top = Pos2::new(surface.min.x + x * unit, surface.min.y + y * unit);
             let box_at = |origin, width| {
                 Rect::from_min_size(origin, Vec2::new(width * unit, unit)).shrink(2.0)

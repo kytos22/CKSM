@@ -26,6 +26,11 @@ impl Language {
         self.text("English", "Español")
     }
 
+    pub fn distance(self, tenths_mm: u8) -> String {
+        let separator = self.text(".", ",");
+        format!("{}{separator}{} mm", tenths_mm / 10, tenths_mm % 10)
+    }
+
     pub fn layout_label(self, layout: Layout) -> &'static str {
         match layout {
             Layout::IsoEs => self.text("Spanish ISO", "ISO español"),

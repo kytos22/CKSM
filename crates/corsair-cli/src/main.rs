@@ -4,8 +4,8 @@ mod capture;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use corsair_devices::{APP_VERSION, Device, MODEL};
-use corsair_profiles::{DeviceSnapshot, Layout, WorkspaceProfile};
+use corsair_devices::{APP_VERSION, Device, MODEL, iso_actuation_key_id};
+use corsair_profiles::{ActuationBackup, DeviceSnapshot, Layout, WorkspaceProfile};
 use corsair_protocol::{Read, polling_write_preview};
 use std::{
     io::{self, Write},
@@ -97,6 +97,24 @@ enum ActuationCommand {
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
         slot: u8,
     },
+    /// Save a slot's primary actuation table to a new local JSON file.
+    Backup {
+        path: PathBuf,
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        slot: u8,
+    },
+    /// Compare a local actuation backup with the slot currently on the keyboard.
+    Verify { path: PathBuf },
+    /// Preview a single-key change from a local backup without opening the keyboard.
+    Preview {
+        path: PathBuf,
+        /// A key such as W, 0, Space or a physical HID usage such as 0xE1.
+        #[arg(long)]
+        key: String,
+        /// The proposed point in tenths of a millimeter, such as 19 for 1.9 mm.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=40))]
+        tenths_mm: u8,
+    },
 }
 
 #[derive(Subcommand)]
@@ -141,6 +159,80 @@ fn print_report(name: &str, report: &[u8]) {
     for (line, chunk) in report.chunks(16).enumerate() {
         let hex: Vec<_> = chunk.iter().map(|byte| format!("{byte:02x}")).collect();
         println!("{:03x}  {}", line * 16, hex.join(" "));
+    }
+}
+
+fn actuation_key_id(key: &str) -> Option<u8> {
+    let key = key.trim().to_ascii_lowercase();
+    let usage = match key.as_bytes() {
+        [letter @ b'a'..=b'z'] => u16::from(letter - b'a' + 0x04),
+        [digit @ b'1'..=b'9'] => u16::from(digit - b'1' + 0x1e),
+        [b'0'] => 0x27,
+        b"space" => 0x2c,
+        b"enter" => 0x28,
+        b"fn" => 0x409,
+        _ => u16::from_str_radix(key.strip_prefix("0x")?, 16).ok()?,
+    };
+    iso_actuation_key_id(usage)
+}
+
+fn actuation(command: ActuationCommand) -> Result<()> {
+    match command {
+        ActuationCommand::Read { slot } => print_json(&Device::connect()?.actuation_table(slot)?),
+        ActuationCommand::Backup { path, slot } => {
+            let mut device = Device::connect()?;
+            let table = device.actuation_table(slot)?;
+            let backup = ActuationBackup::new(device.identity().clone(), table)?;
+            backup.export(&path)?;
+            println!(
+                "Slot {slot} primary actuation backed up to {}",
+                path.display()
+            );
+            Ok(())
+        }
+        ActuationCommand::Verify { path } => {
+            let backup = ActuationBackup::load(&path)?;
+            let slot = backup.table().profile.slot;
+            let mut device = Device::connect()?;
+            let table = device.actuation_table(slot)?;
+            let exact = backup.verify(device.identity(), &table)?;
+            println!("Slot {slot} matches the backup");
+            if exact {
+                println!("The primary table matches byte for byte.");
+            } else {
+                println!("The device returned the records in a different order.");
+            }
+            Ok(())
+        }
+        ActuationCommand::Preview {
+            path,
+            key,
+            tenths_mm,
+        } => {
+            let backup = ActuationBackup::load(&path)?;
+            let key_id = actuation_key_id(&key).with_context(|| {
+                format!("{key:?} is not a recognized magnetic key on the Spanish ISO layout")
+            })?;
+            let proposed = backup.preview(key_id, tenths_mm)?;
+            let before = backup
+                .table()
+                .entries
+                .iter()
+                .find(|entry| entry.key_id == key_id)
+                .context("The key is missing from the actuation backup")?;
+            let current = f32::from(before.tenths_mm) / 10.0;
+            let after = f32::from(tenths_mm) / 10.0;
+            println!(
+                "Slot {} · {} · {current:.1} → {after:.1} mm",
+                proposed.profile.slot,
+                key.trim().to_uppercase()
+            );
+            println!(
+                "Other records unchanged: {}. Offline preview.",
+                proposed.entries.len() - 1
+            );
+            Ok(())
+        }
     }
 }
 
@@ -198,9 +290,7 @@ fn run(command: Command) -> Result<()> {
             }
         }
         Command::PollingRate { .. } => println!("{} Hz", Device::connect()?.polling_rate()?),
-        Command::Actuation {
-            command: ActuationCommand::Read { slot },
-        } => print_json(&Device::connect()?.actuation_table(slot)?)?,
+        Command::Actuation { command } => actuation(command)?,
         Command::RapidTrigger { .. } => {
             bail!("Reading Rapid Trigger settings is still under investigation")
         }

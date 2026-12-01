@@ -7,6 +7,7 @@ mod worker;
 
 use corsair_devices::{
     APP_VERSION, ActuationTable, InterfaceReport, KeyTravel, ProfileSlot, Region,
+    iso_actuation_usage,
 };
 use corsair_profiles::{DeviceSnapshot, Layout, WorkspaceProfile};
 use eframe::egui::{self, Align, Color32, Frame, Layout as UiLayout, RichText};
@@ -215,10 +216,7 @@ impl App {
                 Event::ActuationTable(result) => {
                     self.memory_pending = false;
                     match result {
-                        Ok(mut table) => {
-                            table.entries.sort_unstable_by_key(|entry| entry.key_id);
-                            self.actuation_table = Some(table);
-                        }
+                        Ok(table) => self.actuation_table = Some(table),
                         Err(error) => self.notice = Some(error),
                     }
                 }
@@ -493,15 +491,15 @@ impl App {
         if !self.profile.selected_usages.is_empty() && !travel.is_empty() {
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                for usage in &self.profile.selected_usages {
-                    if let Some(sample) = travel.get(usage) {
-                        ui.label(format!(
-                            "0x{usage:02X}  ·  {:.1} mm",
-                            f32::from(sample.tenths_mm) / 10.0
-                        ));
+                for (usage, label) in keyboard::named_keys(self.profile.layout, lang)
+                    .into_iter()
+                    .filter(|(usage, _)| self.profile.selected_usages.contains(usage))
+                {
+                    if let Some(sample) = travel.get(&usage) {
+                        ui.label(format!("{label} · {}", lang.distance(sample.tenths_mm)));
                     } else {
                         ui.weak(format!(
-                            "0x{usage:02X}  ·  {}",
+                            "{label} · {}",
                             lang.text("no sensor", "sin sensor")
                         ));
                     }
@@ -549,28 +547,87 @@ impl App {
         if let Some(table) = &self.actuation_table
             && table.profile.slot == self.slot
         {
-            ui.label(&table.profile.name);
+            self.stored_actuation(ui, table);
+        }
+    }
+
+    fn stored_actuation(&self, ui: &mut egui::Ui, table: &ActuationTable) {
+        let lang = self.language;
+        ui.label(&table.profile.name);
+        let filter =
+            self.profile.layout == Layout::IsoEs && !self.profile.selected_usages.is_empty();
+        if self.profile.layout == Layout::IsoEs && !filter {
+            ui.weak(lang.text(
+                "Select keys in the diagram to narrow the results.",
+                "Selecciona teclas en el dibujo para filtrar los resultados.",
+            ));
+        }
+        let mut by_usage = BTreeMap::new();
+        let mut technical = Vec::new();
+        for entry in &table.entries {
+            if let Some(usage) = iso_actuation_usage(entry.key_id) {
+                by_usage.insert(usage, entry);
+            } else {
+                technical.push(entry);
+            }
+        }
+        let visible: Vec<_> = keyboard::named_keys(Layout::IsoEs, lang)
+            .into_iter()
+            .filter(|(usage, _)| !filter || self.profile.selected_usages.contains(usage))
+            .filter_map(|(usage, label)| Some((label, by_usage.get(&usage)?)))
+            .collect();
+        if visible.is_empty() {
+            ui.weak(lang.text(
+                "No magnetic keys to show for this selection.",
+                "No hay teclas magnéticas que mostrar en esta selección.",
+            ));
+        } else {
+            let groups = (ui.available_width() / 155.0) as usize;
+            let groups = groups.clamp(1, 4);
             egui::Grid::new("stored_actuation")
-                .num_columns(2)
+                .num_columns(groups * 2)
+                .spacing([12.0, 5.0])
                 .striped(true)
                 .show(ui, |ui| {
-                    ui.strong(lang.text("Key ID", "ID de tecla"));
-                    ui.strong(lang.text("Actuation", "Actuación"));
-                    ui.end_row();
-                    for entry in &table.entries {
-                        let label = if entry.key_id == 0x1a {
-                            "W · 0x1A".into()
-                        } else {
-                            format!("0x{:02X}", entry.key_id)
-                        };
-                        ui.label(label);
-                        if entry.enabled {
-                            ui.label(format!("{:.1} mm", f32::from(entry.tenths_mm) / 10.0));
-                        } else {
-                            ui.weak(lang.text("Disabled", "Desactivada"));
+                    for row in visible.chunks(groups) {
+                        for &(label, entry) in row {
+                            ui.strong(label);
+                            if entry.enabled {
+                                ui.label(lang.distance(entry.tenths_mm));
+                            } else {
+                                ui.weak(lang.text("Disabled", "Desactivada"));
+                            }
                         }
                         ui.end_row();
                     }
+                });
+        }
+        if !technical.is_empty() {
+            let title = lang.text(
+                "Unmapped firmware records",
+                "Registros de firmware sin asignar",
+            );
+            egui::CollapsingHeader::new(format!("{title} ({})", technical.len()))
+                .id_salt(("unmapped_actuation", table.profile.slot))
+                .show(ui, |ui| {
+                    egui::Grid::new("unmapped_actuation_entries")
+                        .striped(true)
+                        .show(ui, |ui| {
+                            ui.strong(lang.text("Firmware ID", "ID de firmware"));
+                            ui.strong(lang.text("Enabled", "Activada"));
+                            ui.strong(lang.text("Raw tenths of a mm", "Décimas de mm en bruto"));
+                            ui.end_row();
+                            for entry in technical {
+                                ui.monospace(format!("0x{:02X}", entry.key_id));
+                                ui.label(if entry.enabled {
+                                    lang.text("Yes", "Sí")
+                                } else {
+                                    "No"
+                                });
+                                ui.monospace(entry.tenths_mm.to_string());
+                                ui.end_row();
+                            }
+                        });
                 });
         }
     }

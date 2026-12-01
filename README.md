@@ -14,7 +14,7 @@ Use the **English / Español** menu in the top-right corner to change the interf
 
 - **Read from Device** reads the firmware, physical layout and polling rate. USB detection starts automatically.
 - **Start monitor** shows magnetic travel as a bar. On ISO firmware 1.12.54, the outline lights up on supported keys when the keyboard reports a press. Hold Ctrl or Shift to select multiple keys. Reads continue until you stop the monitor or close the window.
-- **Profiles → Read slots** shows the five slots and their names. In **Actuation**, select a slot and choose **Read actuation** to inspect its stored table. Stop the monitor before reading onboard memory.
+- **Profiles → Read slots** shows the five slots and their names. In **Actuation**, select a slot and choose **Read actuation** to see stored distances by physical key name. Select keys in the diagram to narrow the results. Unmapped records are under **Unmapped firmware records**. Stop the monitor before reading onboard memory.
 - **Export Profile** saves the layout, key selection and an optional diagnostic snapshot in a new JSON file. **Restore Backup** loads that JSON into the local session. The device write buttons are currently disabled.
 
 From PowerShell in the folder containing the executables:
@@ -29,12 +29,17 @@ From PowerShell in the folder containing the executables:
 .\cksm-cli.exe monitor-analog --seconds 10 --hz 20
 .\cksm-cli.exe profiles list
 .\cksm-cli.exe actuation read --slot 1
+.\cksm-cli.exe actuation backup .\slot-1-actuation.json --slot 1
+.\cksm-cli.exe actuation verify .\slot-1-actuation.json
+.\cksm-cli.exe actuation preview .\slot-1-actuation.json --key W --tenths-mm 19
 .\cksm-cli.exe profiles backup .\k70-diagnostics.json
 .\cksm-cli.exe profiles restore .\k70-diagnostics.json
 .\cksm-cli.exe dry-run polling-rate 8000
 ```
 
 `actuation read` defaults to the first slot. In its JSON output, `tenths_mm` is measured in tenths of a millimeter and W is `key_id: 26` (`0x1A`). The output includes the complete table and any extra entries stored by the firmware. `rapid-trigger read` reports that the feature is still under investigation. `monitor-analog` reports changes and releases. Use `--all` to include every position in every sample.
+
+The actuation backup stores the slot identity, the primary table and all its records in order. Verification compares a fresh read of that slot with the backup and reports when only the record order differs. The preview opens the local JSON and proposes one new value. The keyboard and backup file are read-only during a preview.
 
 ## Build
 

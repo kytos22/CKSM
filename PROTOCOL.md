@@ -104,6 +104,8 @@ In a second trial, iCUE saved W at 1.9 mm and then exited completely. The cable 
 
 The persistence test covers a write performed by iCUE. CKSM uses the read path documented above.
 
+An offline comparison found that iCUE wrote the same 14 resource IDs in both the save and restore captures. Eight resource payloads differed at the byte level. In the primary table `0x6D69`, only W changed after matching records by key ID. Tables `0x6D6A`, `0x6D97` and `0x6D98` differed only in record order. The remaining byte differences included the slot descriptor and other resources. These captures do not establish which writes are necessary for a minimal commit.
+
 ## OpenLinkHub issue #326
 
 A report describes repeated reboots on an ABS unit, including with the original cable and at 1000 Hz. Another PBT unit with the same PID and no prior iCUE setup did not reproduce the behavior. The author reported that a reset cleared the issue. The cable, endpoint changes, prior configuration and the stored profile were discussed as hypotheses. The report did not isolate a specific packet. [OpenLinkHub #326](https://github.com/jurkovic-nikola/OpenLinkHub/issues/326)

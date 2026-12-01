@@ -1,13 +1,14 @@
-use super::{Device, Error, Region};
+use super::{Device, Error, Region, mapper::Map};
 use corsair_hid::Transport;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const INDEX: u16 = 0x000f;
 const SLOT_COUNT: usize = 5;
 const MAX_DESCRIPTOR_BYTES: u16 = 256;
 const MAX_TABLE_BYTES: u16 = 3 + 128 * 3;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProfileSlot {
     pub slot: u8,
     pub name: String,
@@ -15,17 +16,86 @@ pub struct ProfileSlot {
     pub primary_actuation_resource: u16,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ActuationEntry {
     pub key_id: u8,
     pub enabled: bool,
     pub tenths_mm: u8,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ActuationTable {
     pub profile: ProfileSlot,
     pub entries: Vec<ActuationEntry>,
+}
+
+// The actuation table uses the device key IDs documented by OpenLinkHub.
+// Most match HID usages, but the modifiers and Fn use Corsair-specific IDs.
+const ACTUATION_ALIASES: [(u8, u16); 8] = [
+    (0x69, 0xe0),
+    (0x6a, 0xe1),
+    (0x6b, 0xe2),
+    (0x6c, 0xe3),
+    (0x6d, 0xe4),
+    (0x6e, 0xe5),
+    (0x6f, 0xe6),
+    (0x7a, 0x409),
+];
+
+pub fn iso_actuation_usage(key_id: u8) -> Option<u16> {
+    if key_id >= 0xe0 {
+        return None;
+    }
+    let usage = ACTUATION_ALIASES
+        .iter()
+        .find_map(|&(id, usage)| (id == key_id).then_some(usage))
+        .unwrap_or(u16::from(key_id));
+    let map = Map::for_region(Region::Iso)?;
+    (usage != 0 && map.hid.contains(&usage)).then_some(usage)
+}
+
+pub fn iso_actuation_key_id(usage: u16) -> Option<u8> {
+    let key_id = ACTUATION_ALIASES
+        .iter()
+        .find_map(|&(id, mapped)| (mapped == usage).then_some(id))
+        .or_else(|| u8::try_from(usage).ok())?;
+    (iso_actuation_usage(key_id) == Some(usage)).then_some(key_id)
+}
+
+impl ActuationTable {
+    /// Validate a saved table before using its metadata or proposing changes.
+    pub fn validate(&self) -> Result<(), Error> {
+        let profile = &self.profile;
+        if !(1..=SLOT_COUNT as u8).contains(&profile.slot) {
+            return Err(Error::InvalidSlot(profile.slot));
+        }
+        let resource = profile.primary_actuation_resource;
+        if [0, INDEX, profile.descriptor_resource].contains(&resource)
+            || [0, INDEX].contains(&profile.descriptor_resource)
+            || !(1..=128).contains(&self.entries.len())
+        {
+            return Err(Error::MemoryFormat(resource));
+        }
+        let mut seen = [false; 256];
+        for entry in &self.entries {
+            if std::mem::replace(&mut seen[usize::from(entry.key_id)], true) {
+                return Err(Error::MemoryFormat(resource));
+            }
+        }
+        Ok(())
+    }
+
+    /// Canonical wire records in the original order, including unlabelled IDs.
+    pub fn primary_bytes(&self) -> Result<Vec<u8>, Error> {
+        self.validate()?;
+        let mut bytes = vec![0x30, 0, self.entries.len() as u8];
+        for entry in &self.entries {
+            bytes.extend_from_slice(&[entry.key_id, u8::from(entry.enabled), entry.tenths_mm]);
+        }
+        Ok(bytes)
+    }
 }
 
 impl<T: Transport> Device<T> {
@@ -138,6 +208,23 @@ fn parse_actuation(resource: u16, data: &[u8]) -> Result<Vec<ActuationEntry>, Er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maps_only_physical_iso_actuation_keys() {
+        assert_eq!(iso_actuation_usage(0x00), None);
+        assert_eq!(iso_actuation_usage(0x27), Some(0x27)); // The physical 0 key.
+        assert_eq!(iso_actuation_usage(0x41), None); // F8 is mechanical.
+        assert_eq!(iso_actuation_usage(0x6a), Some(0xe1));
+        assert_eq!(iso_actuation_usage(0xe1), None);
+        assert_eq!(iso_actuation_usage(0x7a), Some(0x409));
+        let mapped: Vec<_> = (0..=u8::MAX).filter_map(iso_actuation_usage).collect();
+        assert_eq!(mapped.len(), 62);
+        for key_id in 0..=u8::MAX {
+            if let Some(usage) = iso_actuation_usage(key_id) {
+                assert_eq!(iso_actuation_key_id(usage), Some(key_id));
+            }
+        }
+    }
 
     #[test]
     fn follows_index_and_descriptor_references() {
