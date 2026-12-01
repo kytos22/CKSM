@@ -1,9 +1,10 @@
 use corsair_devices::{
-    ActuationTable, Device, DigitalKeys, InterfaceReport, KeyTravel, ProfileSlot,
+    ActuationTable, Device, DigitalKeys, Identity, InterfaceReport, KeyTravel, ProfileSlot,
 };
-use corsair_profiles::DeviceSnapshot;
+use corsair_profiles::{ActuationBackup, DeviceSnapshot};
 use eframe::egui;
 use std::{
+    path::PathBuf,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -14,6 +15,9 @@ pub enum Command {
     Read,
     ProfileSlots,
     ActuationTable(u8),
+    OpenActuationBackup(PathBuf),
+    ExportActuationBackup(PathBuf, ActuationBackup),
+    VerifyActuation(ActuationBackup),
     Start,
     Stop,
     Exit,
@@ -23,7 +27,10 @@ pub enum Event {
     Usb(Result<Vec<InterfaceReport>, String>),
     Snapshot(Result<DeviceSnapshot, String>),
     ProfileSlots(Result<Vec<ProfileSlot>, String>),
-    ActuationTable(Result<ActuationTable, String>),
+    ActuationTable(Result<ActuationBackup, String>),
+    ActuationBackupOpened(Result<ActuationBackup, String>),
+    ActuationBackupExported(Result<(), String>),
+    ActuationVerified(Result<bool, String>),
     Notice(String),
     Monitoring(bool),
     Samples(Vec<KeyTravel>),
@@ -60,6 +67,23 @@ impl Drop for Worker {
             let _ = thread.join();
         }
     }
+}
+
+fn read_actuation(slot: u8) -> Result<(Identity, ActuationTable), String> {
+    let mut device = Device::connect().map_err(|error| error.to_string())?;
+    let table = device
+        .actuation_table(slot)
+        .map_err(|error| error.to_string())?;
+    Ok((device.identity().clone(), table))
+}
+
+fn actuation_file_path(path: PathBuf) -> Result<PathBuf, String> {
+    if path.is_absolute() {
+        return Ok(path);
+    }
+    std::env::current_exe()
+        .map(|exe| exe.with_file_name(path))
+        .map_err(|error| error.to_string())
 }
 
 fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>) {
@@ -128,10 +152,30 @@ fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>
                 notify(Event::ProfileSlots(result));
             }
             Ok(Command::ActuationTable(slot)) => {
-                let result = Device::connect()
-                    .and_then(|mut device| device.actuation_table(slot))
-                    .map_err(|error| error.to_string());
+                let result = read_actuation(slot).and_then(|(identity, table)| {
+                    ActuationBackup::new(identity, table).map_err(|error| error.to_string())
+                });
                 notify(Event::ActuationTable(result));
+            }
+            Ok(Command::OpenActuationBackup(path)) => {
+                let result = actuation_file_path(path).and_then(|path| {
+                    ActuationBackup::load(&path).map_err(|error| error.to_string())
+                });
+                notify(Event::ActuationBackupOpened(result));
+            }
+            Ok(Command::ExportActuationBackup(path, backup)) => {
+                let result = actuation_file_path(path)
+                    .and_then(|path| backup.export(&path).map_err(|error| error.to_string()));
+                notify(Event::ActuationBackupExported(result));
+            }
+            Ok(Command::VerifyActuation(backup)) => {
+                let result =
+                    read_actuation(backup.table().profile.slot).and_then(|(identity, table)| {
+                        backup
+                            .verify(&identity, &table)
+                            .map_err(|error| error.to_string())
+                    });
+                notify(Event::ActuationVerified(result));
             }
             Ok(Command::Start) => {
                 if stream.is_some() {

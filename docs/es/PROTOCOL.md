@@ -106,6 +106,8 @@ La persistencia verificada corresponde a una escritura de iCUE. El configurador 
 
 Una comparación de las capturas mostró que iCUE escribió los mismos 14 identificadores de recurso al guardar y al restaurar. Ocho recursos presentaron diferencias byte a byte. En la tabla primaria `0x6D69`, solo cambió W al comparar por identificador de tecla. En las tablas `0x6D6A`, `0x6D97` y `0x6D98`, solo cambió el orden de los registros. Las demás diferencias incluyen el descriptor de ranura y otros recursos. Las capturas aún no permiten identificar qué escrituras son imprescindibles para guardar el cambio.
 
+En las dos capturas hubo respuestas de éxito al último bloque de escritura (`00 07 00`) y al cierre (`00 05 00`) de `0x6D69`. iCUE escribió después otros cinco recursos de la ranura, hasta llegar al descriptor `0x6D60`. Leyó y reescribió `0x0025`, reescribió el índice de ranuras `0x000F` con los mismos 14 bytes en ambas capturas, envió dos bloques de escritura por el identificador de apertura `01` y releyó el índice. En ese intervalo no aparece un código de operación exclusivo para confirmar el guardado. La respuesta al cierre por sí sola no determina cuándo se hace persistente la tabla actualizada.
+
 ## Incidente OpenLinkHub #326
 
 Se documentaron reinicios repetidos en una unidad ABS, incluso con el cable original y a 1000 Hz. Una unidad PBT con el mismo PID, sin pasar por iCUE, no reprodujo el síntoma. El autor reportó que un reset eliminó el fallo observado. Cable, cambios de endpoints, configuración anterior y perfil guardado se discutieron como hipótesis. El issue no aísla un paquete causal. Este configurador no reproduce el arranque de OpenLinkHub ni automatiza el reset.

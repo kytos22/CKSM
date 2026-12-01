@@ -7,9 +7,9 @@ mod worker;
 
 use corsair_devices::{
     APP_VERSION, ActuationTable, InterfaceReport, KeyTravel, ProfileSlot, Region,
-    iso_actuation_usage,
+    iso_actuation_key_id, iso_actuation_usage,
 };
-use corsair_profiles::{DeviceSnapshot, Layout, WorkspaceProfile};
+use corsair_profiles::{ActuationBackup, DeviceSnapshot, Layout, WorkspaceProfile};
 use eframe::egui::{self, Align, Color32, Frame, Layout as UiLayout, RichText};
 use language::Language;
 use std::{
@@ -64,6 +64,22 @@ enum Monitor {
     Stopping,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActuationSource {
+    Device,
+    File,
+}
+
+struct ActuationView {
+    backup: ActuationBackup,
+    source: ActuationSource,
+}
+
+struct ActuationPreview {
+    key_id: u8,
+    tenths_mm: u8,
+}
+
 struct App {
     page: Page,
     language: Language,
@@ -79,7 +95,9 @@ struct App {
     memory_pending: bool,
     slots: Vec<ProfileSlot>,
     slot: u8,
-    actuation_table: Option<ActuationTable>,
+    actuation_view: Option<ActuationView>,
+    actuation_path: String,
+    actuation_preview: Option<ActuationPreview>,
     monitor: Monitor,
     samples: BTreeMap<u16, KeyTravel>,
     pressed: BTreeSet<u16>,
@@ -133,7 +151,9 @@ impl App {
             memory_pending: false,
             slots: Vec::new(),
             slot: 1,
-            actuation_table: None,
+            actuation_view: None,
+            actuation_path: "k70-actuation.json".into(),
+            actuation_preview: None,
             monitor: Monitor::Off,
             samples: BTreeMap::new(),
             pressed: BTreeSet::new(),
@@ -157,6 +177,33 @@ impl App {
             == 1
     }
 
+    fn clear_live_actuation(&mut self) {
+        if self
+            .actuation_view
+            .as_ref()
+            .is_some_and(|view| view.source == ActuationSource::Device)
+        {
+            self.actuation_view = None;
+            self.actuation_preview = None;
+        }
+    }
+
+    fn show_actuation_result(
+        &mut self,
+        result: Result<ActuationBackup, String>,
+        source: ActuationSource,
+    ) {
+        self.memory_pending = false;
+        match result {
+            Ok(backup) => {
+                self.slot = backup.table().profile.slot;
+                self.actuation_view = Some(ActuationView { backup, source });
+                self.actuation_preview = None;
+            }
+            Err(error) => self.notice = Some(error),
+        }
+    }
+
     fn events(&mut self) {
         while let Ok(event) = self.worker.events.try_recv() {
             match event {
@@ -175,7 +222,7 @@ impl App {
                         self.samples.clear();
                         self.pressed.clear();
                         self.slots.clear();
-                        self.actuation_table = None;
+                        self.clear_live_actuation();
                     }
                     self.scan_error = None;
                     self.interfaces = interfaces;
@@ -185,7 +232,7 @@ impl App {
                     self.snapshot = None;
                     self.pressed.clear();
                     self.slots.clear();
-                    self.actuation_table = None;
+                    self.clear_live_actuation();
                     self.scan_error = Some(error);
                 }
                 Event::Snapshot(result) => {
@@ -214,11 +261,37 @@ impl App {
                     }
                 }
                 Event::ActuationTable(result) => {
+                    self.show_actuation_result(result, ActuationSource::Device);
+                }
+                Event::ActuationBackupOpened(result) => {
+                    self.show_actuation_result(result, ActuationSource::File);
+                }
+                Event::ActuationBackupExported(result) => {
                     self.memory_pending = false;
-                    match result {
-                        Ok(table) => self.actuation_table = Some(table),
-                        Err(error) => self.notice = Some(error),
-                    }
+                    self.notice = Some(match result {
+                        Ok(()) => self
+                            .language
+                            .text(
+                                "Actuation backup exported.",
+                                "Copia de actuación exportada.",
+                            )
+                            .into(),
+                        Err(error) => error,
+                    });
+                }
+                Event::ActuationVerified(result) => {
+                    self.memory_pending = false;
+                    self.notice = Some(match result {
+                        Ok(true) => self
+                            .language
+                            .text("The device matches the backup byte for byte.", "El teclado coincide con la copia byte a byte.")
+                            .into(),
+                        Ok(false) => self
+                            .language
+                            .text("The device matches the backup. The record order differs.", "El teclado coincide con la copia. El orden de los registros es distinto.")
+                            .into(),
+                        Err(error) => error,
+                    });
                 }
                 Event::Notice(notice) => self.notice = Some(notice),
                 Event::Monitoring(active) => {
@@ -508,9 +581,15 @@ impl App {
         }
         ui.add_space(16.0);
         ui.separator();
+        self.actuation_backups(ui);
+    }
+
+    fn actuation_backups(&mut self, ui: &mut egui::Ui) {
+        let lang = self.language;
         ui.label(RichText::new(lang.text("Stored actuation", "Actuación guardada")).strong());
         let slot_label = lang.text("Slot", "Ranura");
-        ui.horizontal(|ui| {
+        let previous_slot = self.slot;
+        ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(!self.memory_pending, |ui| {
                 egui::ComboBox::from_id_salt("actuation_slot")
                     .selected_text(format!("{slot_label} {}", self.slot))
@@ -524,15 +603,17 @@ impl App {
                         }
                     });
             });
-            if ui
+            let read = ui
                 .add_enabled(
                     self.can_read_memory(),
                     egui::Button::new(lang.text("Read actuation", "Leer actuación")),
                 )
-                .clicked()
-                && self.command(Command::ActuationTable(self.slot))
-            {
-                self.actuation_table = None;
+                .clicked();
+            if previous_slot != self.slot {
+                self.notice = None;
+                self.actuation_preview = None;
+            }
+            if read && self.command(Command::ActuationTable(self.slot)) {
                 self.memory_pending = true;
             }
             if self.memory_pending {
@@ -544,10 +625,84 @@ impl App {
                 ));
             }
         });
-        if let Some(table) = &self.actuation_table
-            && table.profile.slot == self.slot
+
+        let view = self
+            .actuation_view
+            .as_ref()
+            .filter(|view| view.backup.table().profile.slot == self.slot);
+        let can_verify = self.can_read_memory();
+        let command = ui
+            .horizontal_wrapped(|ui| {
+                ui.add_enabled(
+                    !self.memory_pending,
+                    egui::TextEdit::singleline(&mut self.actuation_path)
+                        .desired_width(218.0)
+                        .hint_text(lang.text("Backup file path", "Ruta de la copia")),
+                );
+                let path = self.actuation_path.trim();
+                let file_enabled = !self.memory_pending && !path.is_empty();
+                let open = ui
+                    .add_enabled(
+                        file_enabled,
+                        egui::Button::new(lang.text("Open backup", "Abrir copia")),
+                    )
+                    .clicked();
+                let export = ui
+                    .add_enabled(
+                        file_enabled && view.is_some(),
+                        egui::Button::new(lang.text("Export backup", "Exportar copia")),
+                    )
+                    .clicked();
+                let verify = ui
+                    .add_enabled(
+                        can_verify && view.is_some(),
+                        egui::Button::new(
+                            lang.text("Verify with keyboard", "Verificar con el teclado"),
+                        ),
+                    )
+                    .clicked();
+                if open {
+                    return Some(Command::OpenActuationBackup(Path::new(path).to_owned()));
+                }
+                let backup = &view?.backup;
+                if export {
+                    return Some(Command::ExportActuationBackup(
+                        Path::new(path).to_owned(),
+                        backup.clone(),
+                    ));
+                }
+                verify.then(|| Command::VerifyActuation(backup.clone()))
+            })
+            .inner;
+        if let Some(command) = command
+            && self.command(command)
         {
-            self.stored_actuation(ui, table);
+            self.memory_pending = true;
+        }
+        if let Some(notice) = &self.notice {
+            ui.label(notice);
+        }
+        if let Some(view) = self
+            .actuation_view
+            .as_ref()
+            .filter(|view| view.backup.table().profile.slot == self.slot)
+        {
+            ui.weak(match view.source {
+                ActuationSource::Device => lang.text("Read from keyboard", "Leída del teclado"),
+                ActuationSource::File => lang.text("From backup file", "Desde el archivo de copia"),
+            });
+            let selected_key = (self.profile.layout == Layout::IsoEs
+                && self.profile.selected_usages.len() == 1)
+                .then(|| self.profile.selected_usages.first().copied())
+                .flatten();
+            actuation_preview(
+                ui,
+                lang,
+                &view.backup,
+                selected_key,
+                &mut self.actuation_preview,
+            );
+            self.stored_actuation(ui, view.backup.table());
         }
     }
 
@@ -558,8 +713,8 @@ impl App {
             self.profile.layout == Layout::IsoEs && !self.profile.selected_usages.is_empty();
         if self.profile.layout == Layout::IsoEs && !filter {
             ui.weak(lang.text(
-                "Select keys in the diagram to narrow the results.",
-                "Selecciona teclas en el dibujo para filtrar los resultados.",
+                "Select one magnetic key to preview a change, or several to filter the table.",
+                "Selecciona una tecla magnética para previsualizar un cambio o varias para filtrar la tabla.",
             ));
         }
         let mut by_usage = BTreeMap::new();
@@ -866,11 +1021,82 @@ impl App {
             Page::Profiles => self.profiles(ui),
             Page::Diagnostics => self.diagnostics(ui),
         }
-        if let Some(notice) = &self.notice {
+        if self.page != Page::Actuation
+            && let Some(notice) = &self.notice
+        {
             ui.add_space(12.0);
             ui.label(notice);
         }
     }
+}
+
+fn actuation_preview(
+    ui: &mut egui::Ui,
+    lang: Language,
+    backup: &ActuationBackup,
+    selected_usage: Option<u16>,
+    draft: &mut Option<ActuationPreview>,
+) {
+    let table = backup.table();
+    let entry = selected_usage
+        .and_then(iso_actuation_key_id)
+        .and_then(|id| {
+            table
+                .entries
+                .iter()
+                .find(|entry| entry.key_id == id && entry.enabled)
+        });
+    let Some(entry) = entry else {
+        *draft = None;
+        return;
+    };
+    if draft
+        .as_ref()
+        .is_some_and(|draft| draft.key_id != entry.key_id)
+    {
+        *draft = None;
+    }
+    let draft = draft.get_or_insert(ActuationPreview {
+        key_id: entry.key_id,
+        tenths_mm: entry.tenths_mm.clamp(1, 40),
+    });
+    let label = keyboard::named_keys(Layout::IsoEs, lang)
+        .into_iter()
+        .find_map(|(usage, label)| (Some(usage) == selected_usage).then_some(label));
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(lang.text("Preview", "Vista previa"));
+        if let Some(label) = label {
+            ui.label(label);
+        }
+        ui.add(egui::Slider::new(&mut draft.tenths_mm, 1..=40).show_value(false));
+        ui.label(format!(
+            "{} → {}",
+            lang.distance(entry.tenths_mm),
+            lang.distance(draft.tenths_mm),
+        ));
+    });
+    match backup.preview(entry.key_id, draft.tenths_mm) {
+        Ok(proposed) => {
+            let unchanged = proposed
+                .entries
+                .iter()
+                .zip(&table.entries)
+                .filter(|(next, current)| next == current)
+                .count();
+            ui.weak(format!(
+                "{unchanged}/{} · {}",
+                table.entries.len(),
+                lang.text(
+                    "Records unchanged in the preview. The keyboard and file are read-only.",
+                    "Registros sin cambios en la vista previa. El teclado y el archivo son de solo lectura.",
+                ),
+            ));
+        }
+        Err(error) => {
+            ui.label(error.to_string());
+        }
+    }
+    ui.add_space(6.0);
 }
 
 impl eframe::App for App {
