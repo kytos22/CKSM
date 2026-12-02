@@ -243,6 +243,7 @@ pub struct Presses<'a> {
     pub held: &'a BTreeSet<u16>,
     pub highlighted: &'a BTreeSet<u16>,
     pub game_mode: Option<bool>,
+    pub game_transition: bool,
     pub media: bool,
     pub dial: bool,
 }
@@ -274,16 +275,30 @@ pub fn show(
                 Color32::from_rgb(55, 27, 8),
             )
         };
+        let (game_fill, game_border, game_text) = if visuals.dark_mode {
+            (
+                Color32::from_rgb(23, 80, 52),
+                Color32::from_rgb(112, 221, 154),
+                Color32::from_rgb(224, 255, 234),
+            )
+        } else {
+            (
+                Color32::from_rgb(200, 239, 211),
+                Color32::from_rgb(30, 114, 64),
+                Color32::from_rgb(14, 63, 35),
+            )
+        };
         let game_tooltip = match presses.game_mode {
             Some(true) => lang.text("Game Mode on", "Modo Juego activado"),
             Some(false) => lang.text("Game Mode off", "Modo Juego desactivado"),
             None => lang.text("Game Mode", "Modo Juego"),
         };
-        for (column, label, diameter, active, tooltip) in [
+        for (column, label, diameter, is_game, active, tooltip) in [
             (
                 16.0,
                 lang.text("Game", "Juego"),
                 0.68,
+                true,
                 presses.game_mode == Some(true),
                 game_tooltip,
             ),
@@ -291,6 +306,7 @@ pub fn show(
                 17.0,
                 "Media",
                 0.68,
+                false,
                 presses.media,
                 lang.text("Play or pause", "Reproducir o pausar"),
             ),
@@ -298,13 +314,16 @@ pub fn show(
                 18.0,
                 "Dial",
                 0.90,
+                false,
                 presses.dial,
                 lang.text("Dial volume controls", "Controles de volumen del dial"),
             ),
         ] {
             let center = surface.min + Vec2::new(column * unit, 0.5 * unit);
             let radius = unit * diameter * 0.5;
-            let (fill, stroke, text) = if active {
+            let (fill, mut stroke, text) = if active && is_game {
+                (game_fill, Stroke::new(1.5, game_border), game_text)
+            } else if active {
                 (press_fill, Stroke::new(2.0, press_border), press_text)
             } else {
                 (
@@ -313,6 +332,9 @@ pub fn show(
                     visuals.text_color(),
                 )
             };
+            if is_game && presses.game_transition {
+                stroke = Stroke::new(3.0, press_border);
+            }
             ui.painter().circle(center, radius, fill, stroke);
             ui.painter().text(
                 center,

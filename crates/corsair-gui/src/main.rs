@@ -21,6 +21,7 @@ use worker::{Command, Event, KeySource, Worker};
 
 const PRESS_HIGHLIGHT: Duration = Duration::from_millis(140);
 const CONTROL_HIGHLIGHT: Duration = Duration::from_millis(360);
+const GAME_TRANSITION_HIGHLIGHT: Duration = Duration::from_millis(700);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -108,6 +109,7 @@ struct App {
     press_highlights: BTreeMap<u16, Instant>,
     control_highlights: BTreeMap<ConsumerControl, Instant>,
     game_mode: Option<bool>,
+    game_transition: Option<Instant>,
     key_source: Option<KeySource>,
     dark: bool,
 }
@@ -168,6 +170,7 @@ impl App {
             press_highlights: BTreeMap::new(),
             control_highlights: BTreeMap::new(),
             game_mode: None,
+            game_transition: None,
             key_source: None,
             dark: true,
         }
@@ -339,7 +342,14 @@ impl App {
                     self.control_highlights
                         .insert(control, Instant::now() + CONTROL_HIGHLIGHT);
                 }
-                Event::GameMode(mode) => self.game_mode = mode,
+                Event::GameMode(mode) => {
+                    if let (Some(previous), Some(current)) = (self.game_mode, mode)
+                        && previous != current
+                    {
+                        self.game_transition = Some(Instant::now() + GAME_TRANSITION_HIGHLIGHT);
+                    }
+                    self.game_mode = mode;
+                }
             }
         }
     }
@@ -349,6 +359,7 @@ impl App {
         self.press_highlights.clear();
         self.control_highlights.clear();
         self.game_mode = None;
+        self.game_transition = None;
         self.key_source = None;
     }
 
@@ -583,10 +594,12 @@ impl App {
         let now = Instant::now();
         self.press_highlights.retain(|_, until| *until > now);
         self.control_highlights.retain(|_, until| *until > now);
+        self.game_transition = self.game_transition.filter(|&until| until > now);
         if let Some(until) = self
             .press_highlights
             .values()
             .chain(self.control_highlights.values())
+            .chain(self.game_transition.iter())
             .min()
         {
             ui.ctx().request_repaint_after(*until - now);
@@ -616,6 +629,7 @@ impl App {
                         held: pressed,
                         highlighted: &highlighted,
                         game_mode: self.game_mode,
+                        game_transition: self.game_transition.is_some(),
                         media: self
                             .control_highlights
                             .contains_key(&ConsumerControl::Media),
