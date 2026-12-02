@@ -1,5 +1,6 @@
 use corsair_devices::{
-    ActuationTable, Device, DigitalKeys, Identity, InterfaceReport, KeyTravel, ProfileSlot,
+    ActuationTable, ConsumerControl, ConsumerControls, Device, DigitalKeys, Identity,
+    InterfaceReport, KeyTravel, ProfileSlot, Region, StandardKeys,
 };
 use corsair_profiles::{ActuationBackup, DeviceSnapshot};
 use eframe::egui;
@@ -34,7 +35,83 @@ pub enum Event {
     Notice(String),
     Monitoring(bool),
     Samples(Vec<KeyTravel>),
+    KeySource(KeySource),
     Pressed(Vec<u16>),
+    ConsumerActivity(ConsumerControl),
+    GameMode(Option<bool>),
+}
+
+pub enum KeySource {
+    Waiting,
+    Windows,
+    Firmware,
+    Unavailable(String),
+}
+
+struct KeyReaders {
+    firmware: Option<DigitalKeys>,
+    windows: Option<StandardKeys>,
+    controls: Option<ConsumerControls>,
+    firmware_active: bool,
+}
+
+impl KeyReaders {
+    fn connect(identity: &Identity, notify: &impl Fn(Event)) -> Self {
+        let firmware = DigitalKeys::connect(identity);
+        let windows = StandardKeys::connect(identity);
+        let source = match (&firmware, &windows) {
+            (_, Ok(_)) => KeySource::Windows,
+            (Ok(_), Err(_)) => KeySource::Waiting,
+            (Err(firmware), Err(windows)) => {
+                KeySource::Unavailable(format!("{firmware}; {windows}"))
+            }
+        };
+        notify(Event::KeySource(source));
+        Self {
+            firmware: firmware.ok(),
+            windows: windows.ok(),
+            controls: ConsumerControls::connect(identity).ok(),
+            firmware_active: false,
+        }
+    }
+
+    fn sample(&mut self, notify: &impl Fn(Event)) {
+        if let Some(reader) = &self.firmware {
+            let result = reader.drain(|pressed| {
+                if !self.firmware_active {
+                    self.firmware_active = true;
+                    notify(Event::KeySource(KeySource::Firmware));
+                }
+                notify(Event::Pressed(pressed));
+            });
+            if let Err(error) = result {
+                self.firmware = None;
+                if self.firmware_active || self.windows.is_none() {
+                    self.firmware_active = false;
+                    notify(Event::Pressed(Vec::new()));
+                    notify(Event::KeySource(if self.windows.is_some() {
+                        KeySource::Windows
+                    } else {
+                        KeySource::Unavailable(error.to_string())
+                    }));
+                }
+            }
+        }
+        if let Some(reader) = &mut self.windows {
+            reader.drain(|pressed| {
+                if !self.firmware_active {
+                    notify(Event::Pressed(pressed));
+                }
+            });
+        }
+        if let Some(reader) = &mut self.controls
+            && reader
+                .drain(|control| notify(Event::ConsumerActivity(control)))
+                .is_err()
+        {
+            self.controls = None;
+        }
+    }
 }
 
 pub struct Worker {
@@ -104,10 +181,12 @@ fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>
     };
     scan(true);
     let mut stream: Option<corsair_devices::Analog> = None;
-    let mut digital: Option<DigitalKeys> = None;
+    let mut digital: Option<KeyReaders> = None;
     let mut prior = Vec::<KeyTravel>::new();
     let mut next_scan = Instant::now() + Duration::from_secs(3);
     let mut next_sample = Instant::now();
+    let mut next_game_mode = None;
+    let mut game_mode = None;
     loop {
         let deadline = if stream.is_some() {
             next_sample
@@ -189,14 +268,10 @@ fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>
                 match result {
                     Ok((identity, analog)) => {
                         prior.clear();
-                        digital = match DigitalKeys::connect(&identity) {
-                            Ok(reader) => Some(reader),
-                            Err(error) => {
-                                notify(Event::Notice(format!("Key presses: {error}")));
-                                None
-                            }
-                        };
+                        digital = Some(KeyReaders::connect(&identity, &notify));
                         next_sample = Instant::now();
+                        next_game_mode = (identity.region == Region::Iso).then_some(next_sample);
+                        game_mode = None;
                         stream = Some(analog);
                         notify(Event::Snapshot(Ok(DeviceSnapshot {
                             identity,
@@ -241,14 +316,24 @@ fn run(ctx: &egui::Context, commands: &Receiver<Command>, events: &Sender<Event>
                             notify(Event::Notice(error.to_string()));
                         }
                     }
-                    if let Some(reader) = &digital {
-                        match reader.sample() {
-                            Ok(Some(pressed)) => notify(Event::Pressed(pressed)),
-                            Ok(None) => {}
-                            Err(error) => {
-                                digital = None;
-                                notify(Event::Pressed(Vec::new()));
-                                notify(Event::Notice(format!("Key presses: {error}")));
+                    if let Some(reader) = &mut digital {
+                        reader.sample(&notify);
+                    }
+                    if let Some(deadline) = next_game_mode
+                        && Instant::now() >= deadline
+                        && let Some(analog) = &mut stream
+                    {
+                        match analog.game_mode() {
+                            Ok(mode) => {
+                                next_game_mode = Some(Instant::now() + Duration::from_millis(200));
+                                if game_mode != mode {
+                                    game_mode = mode;
+                                    notify(Event::GameMode(mode));
+                                }
+                            }
+                            Err(_) => {
+                                next_game_mode = None;
+                                notify(Event::GameMode(None));
                             }
                         }
                     }

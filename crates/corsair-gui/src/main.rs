@@ -6,7 +6,7 @@ mod language;
 mod worker;
 
 use corsair_devices::{
-    APP_VERSION, ActuationTable, InterfaceReport, KeyTravel, ProfileSlot, Region,
+    APP_VERSION, ActuationTable, ConsumerControl, InterfaceReport, KeyTravel, ProfileSlot, Region,
     iso_actuation_key_id, iso_actuation_usage,
 };
 use corsair_profiles::{ActuationBackup, DeviceSnapshot, Layout, WorkspaceProfile};
@@ -15,8 +15,12 @@ use language::Language;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
+    time::{Duration, Instant},
 };
-use worker::{Command, Event, Worker};
+use worker::{Command, Event, KeySource, Worker};
+
+const PRESS_HIGHLIGHT: Duration = Duration::from_millis(140);
+const CONTROL_HIGHLIGHT: Duration = Duration::from_millis(360);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -101,6 +105,10 @@ struct App {
     monitor: Monitor,
     samples: BTreeMap<u16, KeyTravel>,
     pressed: BTreeSet<u16>,
+    press_highlights: BTreeMap<u16, Instant>,
+    control_highlights: BTreeMap<ConsumerControl, Instant>,
+    game_mode: Option<bool>,
+    key_source: Option<KeySource>,
     dark: bool,
 }
 
@@ -157,6 +165,10 @@ impl App {
             monitor: Monitor::Off,
             samples: BTreeMap::new(),
             pressed: BTreeSet::new(),
+            press_highlights: BTreeMap::new(),
+            control_highlights: BTreeMap::new(),
+            game_mode: None,
+            key_source: None,
             dark: true,
         }
     }
@@ -220,7 +232,7 @@ impl App {
                     if !same_device {
                         self.snapshot = None;
                         self.samples.clear();
-                        self.pressed.clear();
+                        self.clear_pressed();
                         self.slots.clear();
                         self.clear_live_actuation();
                     }
@@ -230,7 +242,7 @@ impl App {
                 Event::Usb(Err(error)) => {
                     self.interfaces.clear();
                     self.snapshot = None;
-                    self.pressed.clear();
+                    self.clear_pressed();
                     self.slots.clear();
                     self.clear_live_actuation();
                     self.scan_error = Some(error);
@@ -298,7 +310,7 @@ impl App {
                     self.monitor = if active { Monitor::On } else { Monitor::Off };
                     if !active {
                         self.samples.clear();
-                        self.pressed.clear();
+                        self.clear_pressed();
                     } else if let Some(snapshot) = &self.snapshot {
                         let detected = match snapshot.identity.region {
                             Region::Ansi => Some(Layout::Ansi),
@@ -314,9 +326,30 @@ impl App {
                 Event::Samples(samples) => {
                     self.samples = samples.into_iter().map(|item| (item.usage, item)).collect()
                 }
-                Event::Pressed(pressed) => self.pressed = pressed.into_iter().collect(),
+                Event::KeySource(source) => self.key_source = Some(source),
+                Event::Pressed(pressed) => {
+                    let pressed: BTreeSet<_> = pressed.into_iter().collect();
+                    let until = Instant::now() + PRESS_HIGHLIGHT;
+                    for &key in pressed.difference(&self.pressed) {
+                        self.press_highlights.insert(key, until);
+                    }
+                    self.pressed = pressed;
+                }
+                Event::ConsumerActivity(control) => {
+                    self.control_highlights
+                        .insert(control, Instant::now() + CONTROL_HIGHLIGHT);
+                }
+                Event::GameMode(mode) => self.game_mode = mode,
             }
         }
+    }
+
+    fn clear_pressed(&mut self) {
+        self.pressed.clear();
+        self.press_highlights.clear();
+        self.control_highlights.clear();
+        self.game_mode = None;
+        self.key_source = None;
     }
 
     fn set_layout(&mut self, layout: Layout) {
@@ -447,10 +480,31 @@ impl App {
 
     fn actuation(&mut self, ui: &mut egui::Ui) {
         let lang = self.language;
-        ui.label(lang.text(
-            "Travel and key presses",
-            "Recorrido magnético y pulsaciones",
-        ));
+        if self.monitor == Monitor::On {
+            match &self.key_source {
+                Some(KeySource::Windows) => ui.label(lang.text(
+                    "Key presses from Windows",
+                    "Pulsaciones desde Windows",
+                )).on_hover_text(lang.text(
+                    "Shows keys the K70 sends to Windows. Fn alone requires firmware reports.",
+                    "Muestra las teclas que el K70 envía a Windows. Fn sola requiere informes del firmware.",
+                )),
+                Some(KeySource::Firmware) => ui.label(lang.text(
+                    "Key presses from the K70 firmware",
+                    "Pulsaciones desde el firmware del K70",
+                )),
+                Some(KeySource::Unavailable(error)) => ui.label(lang.text(
+                    "Key presses unavailable",
+                    "Pulsaciones no disponibles",
+                )).on_hover_text(error),
+                _ => ui.label(lang.text("Waiting for key presses", "Esperando pulsaciones")),
+            };
+        } else {
+            ui.label(lang.text(
+                "Travel and key presses",
+                "Recorrido magnético y pulsaciones",
+            ));
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             match self.monitor {
@@ -526,6 +580,26 @@ impl App {
         } else {
             &no_presses
         };
+        let now = Instant::now();
+        self.press_highlights.retain(|_, until| *until > now);
+        self.control_highlights.retain(|_, until| *until > now);
+        if let Some(until) = self
+            .press_highlights
+            .values()
+            .chain(self.control_highlights.values())
+            .min()
+        {
+            ui.ctx().request_repaint_after(*until - now);
+        }
+        let highlighted: BTreeSet<_> = if matching_layout {
+            self.pressed
+                .iter()
+                .chain(self.press_highlights.keys())
+                .copied()
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let accent = self.accent();
         ui.add_space(15.0);
         Frame::new()
@@ -538,7 +612,15 @@ impl App {
                     self.profile.layout,
                     &mut self.profile.selected_usages,
                     travel,
-                    pressed,
+                    keyboard::Presses {
+                        held: pressed,
+                        highlighted: &highlighted,
+                        game_mode: self.game_mode,
+                        media: self
+                            .control_highlights
+                            .contains_key(&ConsumerControl::Media),
+                        dial: self.control_highlights.contains_key(&ConsumerControl::Dial),
+                    },
                     accent,
                     lang,
                 );
@@ -557,8 +639,8 @@ impl App {
         }
         if self.monitor == Monitor::On && matching_layout {
             ui.weak(lang.text(
-                "The highlighted outline indicates a key press. The bar shows magnetic travel.",
-                "El contorno iluminado indica pulsación. La barra muestra el recorrido magnético.",
+                "The key lights up on a press. The bar shows magnetic travel.",
+                "La tecla se ilumina al pulsarla. La barra muestra el recorrido magnético.",
             ));
         }
         if !self.profile.selected_usages.is_empty() && !travel.is_empty() {

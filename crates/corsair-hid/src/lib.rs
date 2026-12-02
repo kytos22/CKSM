@@ -5,7 +5,11 @@ use std::{io, time::Duration};
 use thiserror::Error;
 
 #[cfg(windows)]
+mod raw_keys;
+#[cfg(windows)]
 mod win32;
+#[cfg(windows)]
+pub use raw_keys::KeyboardInput;
 #[cfg(windows)]
 pub use win32::{
     InputReports, Native, conflicting_processes, enumerate, init_selective_discovery, inspect,
@@ -81,6 +85,26 @@ pub struct Native;
 
 #[cfg(not(windows))]
 pub struct InputReports;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScanKey {
+    pub code: u16,
+    pub down: bool,
+}
+
+#[cfg(not(windows))]
+pub struct KeyboardInput;
+
+#[cfg(not(windows))]
+impl KeyboardInput {
+    pub fn open(_: &[Interface]) -> Result<Self, Error> {
+        Err(Error::UnsupportedOs)
+    }
+
+    pub fn sample(&self) -> Vec<ScanKey> {
+        Vec::new()
+    }
+}
 
 #[cfg(not(windows))]
 impl InputReports {

@@ -47,6 +47,10 @@ Una segunda prueba leyó MI_01 y MI_02 simultáneamente. El bit 26 del mapa digi
 
 Una prueba posterior confirmó la pulsación y liberación de Fn sola en el byte USB 17, máscara `04` (bit 122 del mapa). Insert, Inicio y Re Pág se confirmaron en el byte USB 11, con máscaras `02`, `04` y `08`. El panel superior derecho del K70 contiene los botones de juego y multimedia y un dial giratorio. Bloq Despl es el atajo Fn+F1. [Manual del K70 PRO TKL](https://www.corsair.com/es/es/explorer/gamer/keyboards/k70-pro-tkl/).
 
+Después de un ciclo de desconexión USB, la misma unidad indicó modo hardware (`03=1`). El lector de notificaciones no recibió Fn ni otras pulsaciones durante las pruebas controladas. CKSM puede mostrar las teclas normales mediante Windows Raw Input de las dos colecciones de teclado de MI_00. Compara la instancia del dispositivo y la colección y convierte los códigos de exploración a posiciones físicas.
+
+La colección Consumer Control de MI_00 (`000C:0001`) devolvió informes Win32 `02 E9 00` y `02 EA 00` al girar el dial en modo volumen y `02 CD 00` para reproducir o pausar. El informe `02 00 00` indica el fin de la acción. Otros controles o atajos con la misma función pueden emitir el mismo informe. La consulta Bragi de la propiedad `E1` devolvió `0 → 1 → 0` tras pulsar dos veces el botón Juego. La GUI lee ese estado por MI_01 junto con el recorrido. [Tablas HID de USB-IF](https://usb.org/document-library/hid-usage-tables-17)
+
 C6 y C7 se admiten en firmware 1.12.54. Tras los datos esperados se exige relleno cero. La calibración comprueba los endpoints de ADC de las posiciones magnéticas con mapa. Los tamaños de tabla son 63 registros en ANSI, 64 en ISO y 67 en JIS, con dos posiciones sin mapeo por región. Se usan las curvas de fábrica de HallJoy para obtener 41 niveles de recorrido nominal de 0 a 4 mm. El informe incluye posiciones simultáneas y el alcance se limita al mapa de fábrica.
 
 ## Candidatos de escritura y vacíos de evidencia
@@ -102,11 +106,24 @@ En el segundo ensayo, iCUE guardó W a 1,9 mm y se cerró por completo. Se retir
 | W a 1,9 mm tras desconectar y reconectar | `05274ae46d030a9808d0bcc03c9f3ecbee10c7003d8d377f9d1cb05d0b89a07f` |
 | W restaurada a 2,0 mm y releída con iCUE cerrado | `2fc47d84ecf6f3d88cecec45779e447bc7a7356f03db353441e260c5c807ef07` |
 
-La persistencia verificada corresponde a una escritura de iCUE. El configurador usa únicamente el acceso de lectura descrito.
+La prueba de persistencia anterior corresponde a una escritura de iCUE.
 
 Una comparación de las capturas mostró que iCUE escribió los mismos 14 identificadores de recurso al guardar y al restaurar. Ocho recursos presentaron diferencias byte a byte. En la tabla primaria `0x6D69`, solo cambió W al comparar por identificador de tecla. En las tablas `0x6D6A`, `0x6D97` y `0x6D98`, solo cambió el orden de los registros. Las demás diferencias incluyen el descriptor de ranura y otros recursos. Las capturas aún no permiten identificar qué escrituras son imprescindibles para guardar el cambio.
 
 En las dos capturas hubo respuestas de éxito al último bloque de escritura (`00 07 00`) y al cierre (`00 05 00`) de `0x6D69`. iCUE escribió después otros cinco recursos de la ranura, hasta llegar al descriptor `0x6D60`. Leyó y reescribió `0x0025`, reescribió el índice de ranuras `0x000F` con los mismos 14 bytes en ambas capturas, envió dos bloques de escritura por el identificador de apertura `01` y releyó el índice. En ese intervalo no aparece un código de operación exclusivo para confirmar el guardado. La respuesta al cierre por sí sola no determina cuándo se hace persistente la tabla actualizada.
+
+## Prueba de escritura nativa en la ranura 1
+
+Con el K70 PRO TKL ISO conectado por cable, firmware 1.12.54 e iCUE cerrado, una sonda local en Rust comprobó el descriptor y la tabla primaria completa contra la copia. Abrió el recurso existente `0x6D69` con el identificador `02`, confirmó sus 387 bytes, escribió dos bloques de 249 y 138 bytes y cerró el recurso. Cada solicitud recibió una respuesta de éxito. Solo cambió un byte, en el desplazamiento 311 contado desde cero. El valor de W pasó de `14` a `13` (de 2,0 a 1,9 mm).
+
+La lectura inmediata coincidió con los 387 bytes propuestos. Windows detectó que el teclado estuvo ausente durante 7,21 segundos al desconectar y reconectar físicamente el USB. Una lectura nueva volvió a coincidir con la tabla propuesta. En este ensayo bastó con escribir el recurso primario existente y cerrarlo. La sonda no envió borrados, escrituras del descriptor o del índice, ni una solicitud independiente de confirmación. La versión pública de CKSM sigue en modo de solo lectura.
+
+La sonda restauró los bytes originales con la misma secuencia. La lectura inmediata coincidió con la copia inicial. Windows midió 10,50 segundos de ausencia durante un segundo ciclo de USB. Tras la reconexión, tanto la sonda como el verificador de copias de CKSM confirmaron que los 387 bytes coincidían con la copia original.
+
+| Estado de la tabla primaria | SHA-256 |
+| --- | --- |
+| Copia inicial, W a 2,0 mm | `2fc47d84ecf6f3d88cecec45779e447bc7a7356f03db353441e260c5c807ef07` |
+| Prueba nativa, W a 1,9 mm | `fcacbf8996a3731f05b4918d070d1ed96a0dd7a6c98416d2f849b49ce84ce478` |
 
 ## Incidente OpenLinkHub #326
 

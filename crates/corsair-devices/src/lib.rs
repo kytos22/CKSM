@@ -6,7 +6,7 @@ mod memory;
 
 use corsair_hid::{Caps, Interface, Native, Transport};
 use corsair_protocol::{Firmware, REPORT_BYTES, Read, Session, rate_hz};
-pub use digital::DigitalKeys;
+pub use digital::{ConsumerControl, ConsumerControls, DigitalKeys, StandardKeys};
 use mapper::{Calibration, Map};
 pub use memory::{
     ActuationEntry, ActuationTable, ProfileSlot, iso_actuation_key_id, iso_actuation_usage,
@@ -102,6 +102,8 @@ pub enum Error {
     DigitalRegion(Region),
     #[error("Expected exactly one MI_02 FF42:0002 collection with 65-byte reports")]
     DigitalCollection,
+    #[error("Expected exactly one MI_00 consumer collection with 3-byte reports")]
+    ConsumerCollection,
     #[error("Received a {0}-byte key notification. Expected 64 bytes")]
     DigitalLength(usize),
     #[error("Onboard memory reads are verified for ISO. Detected {0}")]
@@ -228,6 +230,18 @@ pub struct Analog<T = Native> {
 }
 
 impl<T: Transport> Analog<T> {
+    pub fn game_mode(&mut self) -> Result<Option<bool>, Error> {
+        let device = self
+            .device
+            .as_mut()
+            .ok_or(corsair_protocol::Error::BrokenSession)?;
+        Ok(match device.session.read(Read::GameMode)?.value() {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        })
+    }
+
     pub fn sample(&mut self) -> Result<Vec<KeyTravel>, Error> {
         let count = self.calibration.map.hid.len();
         let device = self

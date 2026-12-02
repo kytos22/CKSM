@@ -47,6 +47,10 @@ A second test read MI_01 and MI_02 together. Bit 26, mask `04` in USB byte 5, re
 
 A later test verified Fn by itself on USB byte 17, mask `04` (bit 122 of the map). Insert, Home and Page Up were verified in USB byte 11 with masks `02`, `04` and `08`. The upper-right panel has Game Mode and Media buttons and a rotary dial. The Scroll Lock shortcut is Fn+F1. [K70 PRO TKL manual](https://www.corsair.com/uk/en/explorer/gamer/keyboards/k70-pro-tkl/)
 
+After a USB power cycle the same unit reported hardware mode (`03=1`). The vendor listener saw no Fn or ordinary key events during the controlled tests. CKSM can instead use Windows Raw Input from the two MI_00 keyboard collections for ordinary keys. It matches the device and collection instance and maps scan codes to physical key positions.
+
+The MI_00 Consumer Control collection (`000C:0001`) returned Win32 reports `02 E9 00` and `02 EA 00` when turning the dial in volume mode, and `02 CD 00` for play/pause. A report of `02 00 00` clears the action. These actions can share a report with other physical controls or shortcuts that perform the same function. The Bragi getter for property `E1` reported `0 → 1 → 0` across two presses of the Game Mode button. The GUI reads this state on MI_01 alongside travel. [USB-IF HID Usage Tables](https://usb.org/document-library/hid-usage-tables-17)
+
 The C6 and C7 implementations support firmware 1.12.54. They require zero padding after the expected data. Calibration checks the ADC bounds of the mapped magnetic positions. Table sizes are 63 for ANSI, 64 for ISO and 67 for JIS. Each layout has two unmapped positions. HallJoy's factory curves give 41 nominal travel levels from 0 to 4 mm. The reports include simultaneous positions and use the factory key map.
 
 ## Candidate writes and open questions
@@ -102,11 +106,24 @@ In a second trial, iCUE saved W at 1.9 mm and then exited completely. The cable 
 | W at 1.9 mm after reconnecting | `05274ae46d030a9808d0bcc03c9f3ecbee10c7003d8d377f9d1cb05d0b89a07f` |
 | W restored to 2.0 mm and read with iCUE closed | `2fc47d84ecf6f3d88cecec45779e447bc7a7356f03db353441e260c5c807ef07` |
 
-The persistence test covers a write performed by iCUE. CKSM uses the read path documented above.
+The persistence test above covers a write performed by iCUE.
 
 An offline comparison found that iCUE wrote the same 14 resource IDs in both the save and restore captures. Eight resource payloads differed at the byte level. In the primary table `0x6D69`, only W changed after matching records by key ID. Tables `0x6D6A`, `0x6D97` and `0x6D98` differed only in record order. The remaining byte differences included the slot descriptor and other resources. These captures do not establish which writes are necessary for a minimal commit.
 
 Both captures show successful replies to the final write block (`00 07 00`) and close (`00 05 00`) for `0x6D69`. iCUE then wrote five more slot resources, ending at descriptor `0x6D60`. It read and rewrote `0x0025`, rewrote the slot index `0x000F` with the same 14 bytes in both captures, sent a pair of write blocks on handle `01` and read the index back. The sequence shows no distinct commit opcode in that interval. The close reply alone does not establish when the updated table becomes durable.
+
+## Native slot 1 write trial
+
+On the wired ISO K70 PRO TKL with firmware 1.12.54 and iCUE closed, a local Rust probe checked the live descriptor and the full primary table against the backup. It opened the existing resource `0x6D69` on handle `02`, confirmed the length of 387 bytes, wrote blocks of 249 and 138 bytes, and closed the handle. Each request received a successful reply. The only modified byte was at zero-based offset 311, where the value for W changed from `14` to `13` (2.0 to 1.9 mm).
+
+The immediate read matched all 387 proposed bytes. Windows then observed the keyboard absent for 7.21 seconds during a physical USB disconnect and reconnect. A fresh read matched the proposed bytes again. This establishes that writing the existing primary resource and closing its handle was sufficient in this trial. The probe sent no delete, descriptor write, index write, or separate commit request. The public CKSM build remains read-only.
+
+The probe restored the original bytes with the same sequence. The immediate read matched the original backup. Windows measured 10.50 seconds of device absence during a second USB cycle, after which both the probe and CKSM's backup verifier confirmed an exact match with the original 387 bytes.
+
+| Primary table state | SHA-256 |
+| --- | --- |
+| Baseline, W at 2.0 mm | `2fc47d84ecf6f3d88cecec45779e447bc7a7356f03db353441e260c5c807ef07` |
+| Native trial, W at 1.9 mm | `fcacbf8996a3731f05b4918d070d1ed96a0dd7a6c98416d2f849b49ce84ce478` |
 
 ## OpenLinkHub issue #326
 

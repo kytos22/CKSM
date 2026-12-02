@@ -239,12 +239,20 @@ pub fn named_keys(layout: Layout, lang: Language) -> Vec<(u16, &'static str)> {
         .collect()
 }
 
+pub struct Presses<'a> {
+    pub held: &'a BTreeSet<u16>,
+    pub highlighted: &'a BTreeSet<u16>,
+    pub game_mode: Option<bool>,
+    pub media: bool,
+    pub dial: bool,
+}
+
 pub fn show(
     ui: &mut egui::Ui,
     layout: Layout,
     selection: &mut BTreeSet<u16>,
     travel: &BTreeMap<u16, KeyTravel>,
-    pressed: &BTreeSet<u16>,
+    presses: Presses<'_>,
     accent: Color32,
     lang: Language,
 ) {
@@ -253,25 +261,72 @@ pub fn show(
         let size = Vec2::new(18.5 * unit, 6.25 * unit);
         let (surface, _) = ui.allocate_exact_size(size, Sense::hover());
         let visuals = ui.visuals();
-        for (column, label, diameter) in [
-            (16.0, lang.text("Game", "Juego"), 0.68),
-            (17.0, "Media", 0.68),
-            (18.0, "Dial", 0.90),
+        let (press_fill, press_border, press_text) = if visuals.dark_mode {
+            (
+                Color32::from_rgb(112, 62, 16),
+                Color32::from_rgb(255, 190, 96),
+                Color32::from_rgb(255, 245, 225),
+            )
+        } else {
+            (
+                Color32::from_rgb(255, 210, 146),
+                Color32::from_rgb(156, 69, 14),
+                Color32::from_rgb(55, 27, 8),
+            )
+        };
+        let game_tooltip = match presses.game_mode {
+            Some(true) => lang.text("Game Mode on", "Modo Juego activado"),
+            Some(false) => lang.text("Game Mode off", "Modo Juego desactivado"),
+            None => lang.text("Game Mode", "Modo Juego"),
+        };
+        for (column, label, diameter, active, tooltip) in [
+            (
+                16.0,
+                lang.text("Game", "Juego"),
+                0.68,
+                presses.game_mode == Some(true),
+                game_tooltip,
+            ),
+            (
+                17.0,
+                "Media",
+                0.68,
+                presses.media,
+                lang.text("Play or pause", "Reproducir o pausar"),
+            ),
+            (
+                18.0,
+                "Dial",
+                0.90,
+                presses.dial,
+                lang.text("Dial volume controls", "Controles de volumen del dial"),
+            ),
         ] {
             let center = surface.min + Vec2::new(column * unit, 0.5 * unit);
-            ui.painter().circle(
-                center,
-                unit * diameter * 0.5,
-                visuals.widgets.inactive.bg_fill,
-                visuals.widgets.inactive.bg_stroke,
-            );
+            let radius = unit * diameter * 0.5;
+            let (fill, stroke, text) = if active {
+                (press_fill, Stroke::new(2.0, press_border), press_text)
+            } else {
+                (
+                    visuals.widgets.inactive.bg_fill,
+                    visuals.widgets.inactive.bg_stroke,
+                    visuals.text_color(),
+                )
+            };
+            ui.painter().circle(center, radius, fill, stroke);
             ui.painter().text(
                 center,
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional((unit * 0.21).clamp(6.0, 11.0)),
-                visuals.text_color(),
+                text,
             );
+            ui.interact(
+                Rect::from_center_size(center, Vec2::splat(2.0 * radius)),
+                ui.scope_id().with(("control", label)),
+                Sense::hover(),
+            )
+            .on_hover_text(tooltip);
         }
         each_key(layout, |x, y, (usage, label, width), iso_enter| {
             let label = caption(lang, usage, label);
@@ -303,22 +358,27 @@ pub fn show(
             }
 
             let selected = selection.contains(&usage);
-            let is_pressed = pressed.contains(&usage);
+            let is_pressed = presses.held.contains(&usage);
+            let is_highlighted = presses.highlighted.contains(&usage);
             let visuals = ui.visuals();
-            let fill = if selected {
+            let fill = if is_highlighted {
+                press_fill
+            } else if selected {
                 visuals.selection.bg_fill
             } else if hovered {
                 visuals.widgets.hovered.bg_fill
             } else {
                 visuals.widgets.inactive.bg_fill
             };
-            let border = if is_pressed || selected {
+            let border = if is_highlighted {
+                press_border
+            } else if selected {
                 accent
             } else {
                 visuals.widgets.inactive.bg_stroke.color
             };
             let radius = CornerRadius::same(5);
-            let stroke = Stroke::new(if is_pressed { 3.0 } else { 1.0 }, border);
+            let stroke = Stroke::new(if is_highlighted { 2.0 } else { 1.0 }, border);
             let depth = travel.get(&usage).map_or(0, |sample| sample.tenths_mm);
             // ISO Enter has two hit regions and one uninterrupted, L-shaped cap.
             if let Some(lower) = lower {
@@ -345,7 +405,11 @@ pub fn show(
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(text_size),
-                visuals.text_color(),
+                if is_highlighted {
+                    press_text
+                } else {
+                    visuals.text_color()
+                },
             );
             if depth != 0 {
                 let rect = lower.unwrap_or(top_rect).shrink(4.0);
