@@ -2,7 +2,7 @@
 // Sensor slot maps and transfer curves ported from HallJoy's K70 implementation.
 // Copyright HallJoy contributors. See THIRD_PARTY_LICENSES.md for the pinned source.
 
-use crate::Region;
+use crate::{Region, SensorCalibration};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -83,6 +83,7 @@ impl Map {
 pub struct Calibration {
     pub map: Map,
     rest: Vec<u16>,
+    bottom: Vec<u16>,
     scale: Vec<u16>,
 }
 
@@ -112,7 +113,26 @@ impl Calibration {
                 Ok((high - low) / 500)
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { map, rest, scale })
+        Ok(Self {
+            map,
+            rest,
+            bottom,
+            scale,
+        })
+    }
+
+    pub fn positions(&self) -> Vec<SensorCalibration> {
+        self.map
+            .hid
+            .iter()
+            .zip(self.rest.iter().zip(&self.bottom))
+            .filter(|&(&usage, _)| usage != 0)
+            .map(|(&usage, (&rest_adc, &bottom_adc))| SensorCalibration {
+                usage,
+                rest_adc,
+                bottom_adc,
+            })
+            .collect()
     }
 
     pub fn steps(&self, index: usize, raw: u16) -> u8 {
@@ -157,7 +177,20 @@ mod tests {
         let rest = vec![2000; count];
         assert!(Calibration::new(map, rest.clone(), vec![2499; count], rest.clone()).is_err());
         let map = Map::for_region(Region::Iso).unwrap();
-        let calibration = Calibration::new(map, rest.clone(), vec![3000; count], rest).unwrap();
+        let mut bottom = vec![3000; count];
+        bottom[0] = 3001;
+        let calibration = Calibration::new(map, rest.clone(), bottom, rest).unwrap();
+        let positions = calibration.positions();
+        assert_eq!(positions.len(), 62);
+        assert!(positions.iter().all(|sensor| sensor.usage != 0));
+        assert_eq!(
+            positions[0],
+            SensorCalibration {
+                usage: 0xe2,
+                rest_adc: 2000,
+                bottom_adc: 3001,
+            }
+        );
         assert_eq!(calibration.steps(0, 2000), 0);
         assert_eq!(calibration.steps(0, 2016), 0);
         assert_eq!(calibration.steps(0, 2017), 1);

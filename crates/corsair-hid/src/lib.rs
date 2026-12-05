@@ -1,11 +1,19 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
-use serde::Serialize;
-use std::{io, time::Duration};
+use serde::{Deserialize, Serialize};
+use std::{fmt, io, time::Duration};
 use thiserror::Error;
 
 #[cfg(windows)]
+pub mod audio;
+#[cfg(all(windows, feature = "desktop-dialog"))]
+pub mod file_dialog;
+#[cfg(windows)]
+mod pnp;
+#[cfg(windows)]
 mod raw_keys;
+#[cfg(windows)]
+pub mod usb;
 #[cfg(windows)]
 mod win32;
 #[cfg(windows)]
@@ -25,7 +33,43 @@ pub struct Interface {
     pub usb_release: u16,
     pub product: Option<String>,
     #[serde(skip_serializing)]
+    pub serial: Option<UsbSerial>,
+    #[serde(skip_serializing)]
     pub path: String,
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UsbSerial(String);
+
+impl UsbSerial {
+    pub fn parse(value: &str) -> Option<Self> {
+        let value = value.trim();
+        (!value.is_empty()
+            && value.encode_utf16().count() <= 126
+            && !value.chars().any(char::is_control))
+        .then(|| Self(value.to_owned()))
+    }
+
+    pub fn is_valid(&self) -> bool {
+        Self::parse(&self.0).as_ref() == Some(self)
+    }
+
+    pub fn masked(&self) -> String {
+        let count = self.0.chars().count();
+        let suffix: String = self
+            .0
+            .chars()
+            .skip(count.saturating_sub(4).max(1))
+            .collect();
+        format!("••••{suffix}")
+    }
+}
+
+impl fmt::Debug for UsbSerial {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("UsbSerial([redacted])")
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -119,6 +163,24 @@ impl InputReports {
 #[cfg(not(windows))]
 impl Native {
     pub fn open(_: &Interface, _: Caps) -> Result<Self, Error> {
+        Err(Error::UnsupportedOs)
+    }
+
+    pub fn open_shared(_: &Interface, _: Caps) -> Result<Self, Error> {
+        Err(Error::UnsupportedOs)
+    }
+
+    pub fn serial_number(&self) -> Result<Option<UsbSerial>, Error> {
+        Err(Error::UnsupportedOs)
+    }
+
+    pub fn exchange_matching(
+        &mut self,
+        _: &[u8],
+        _: &mut [u8],
+        _: Duration,
+        _: impl FnMut(&[u8]) -> bool,
+    ) -> Result<(), Error> {
         Err(Error::UnsupportedOs)
     }
 }

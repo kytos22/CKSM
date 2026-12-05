@@ -9,20 +9,20 @@ if (!$BinaryDirectory) {
     $BinaryDirectory = Join-Path $targetDir 'x86_64-pc-windows-msvc/release'
 }
 New-Item -Path $OutputDirectory -ItemType Directory -Force | Out-Null
-$bundleName = 'cksm-windows-x64'
+$bundleName = 'spm-windows-x64'
 $bundle = Join-Path $OutputDirectory $bundleName
 New-Item -Path $bundle -ItemType Directory -Force | Out-Null
 $licenses = Join-Path $bundle 'licenses'
 New-Item -Path $licenses -ItemType Directory -Force | Out-Null
-foreach ($file in @('cksm-cli.exe', 'cksm.exe')) {
+foreach ($file in @('spm-cli.exe', 'spm.exe')) {
     Copy-Item -LiteralPath (Join-Path $BinaryDirectory $file) -Destination $bundle
 }
-$versionLine = & (Join-Path $bundle 'cksm-cli.exe') --version
-if ($LASTEXITCODE -or $versionLine -notmatch '^cksm-cli (\S+)$') {
+$versionLine = & (Join-Path $bundle 'spm-cli.exe') --version
+if ($LASTEXITCODE -or $versionLine -notmatch '^spm-cli (\S+)$') {
     throw 'Could not read the build version'
 }
 Set-Content -LiteralPath (Join-Path $bundle 'VERSION.txt') -Value $Matches[1] -Encoding ascii
-$documents = @('README.md', 'PROTOCOL.md', 'COMPATIBILITY.md', 'CAPTURES.md', 'LICENSE', 'THIRD_PARTY_LICENSES.md')
+$documents = @('README.md', 'GUIDE.md', 'PROTOCOL.md', 'COMPATIBILITY.md', 'CAPTURES.md', 'LICENSE', 'THIRD_PARTY_LICENSES.md')
 foreach ($file in $documents) {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $bundle
 }
@@ -60,7 +60,7 @@ $index = foreach ($line in $lines) {
 $index | Sort-Object -Unique | Set-Content -LiteralPath (Join-Path $licenses 'INDEX.txt') -Encoding utf8
 $archiveName = "$bundleName.zip"
 $archive = Join-Path $OutputDirectory $archiveName
-$contents = @('cksm.exe', 'cksm-cli.exe', 'VERSION.txt', 'licenses', 'docs') + $documents
+$contents = @('spm.exe', 'spm-cli.exe', 'VERSION.txt', 'licenses', 'docs') + $documents
 $entries = $contents | ForEach-Object { "$bundleName/$_" }
 tar.exe -a -cf $archive -C $OutputDirectory @entries
 if ($LASTEXITCODE) { throw 'Could not create the portable ZIP' }

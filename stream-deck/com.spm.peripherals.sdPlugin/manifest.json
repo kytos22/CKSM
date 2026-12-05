@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.spm.peripherals",
+  "Name": "SPM Peripherals",
+  "Author": "SPM contributors",
+  "Description": "Show battery and live data from devices registered in Standalone Peripheral Manager.",
+  "Version": "1.0.0.4",
+  "Category": "SPM Peripherals",
+  "CategoryIcon": "imgs/action",
+  "Icon": "imgs/plugin",
+  "CodePath": "plugin.mjs",
+  "SDKVersion": 2,
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "com.spm.peripherals.status",
+      "Name": "Device status",
+      "Tooltip": "Display a battery reading or another live metric from SPM.",
+      "Icon": "imgs/action",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "settings.html",
+      "States": [
+        {
+          "Image": "imgs/key-idle",
+          "Title": "SPM",
+          "FontSize": 12,
+          "TitleAlignment": "middle"
+        }
+      ],
+      "SupportedInMultiActions": false
+    }
+  ]
+}

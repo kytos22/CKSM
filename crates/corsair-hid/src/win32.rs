@@ -1,15 +1,15 @@
-use super::{Caps, Error, Interface, Transport};
+use super::{Caps, Error, Interface, Transport, UsbSerial};
 use std::{
     ffi::CString,
     io,
-    mem::size_of,
+    mem::{size_of, size_of_val},
     ptr,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Devices::HumanInterfaceDevice::{
         HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FlushQueue, HidD_FreePreparsedData,
-        HidD_GetAttributes, HidD_GetPreparsedData, HidP_GetCaps,
+        HidD_GetAttributes, HidD_GetPreparsedData, HidD_GetSerialNumberString, HidP_GetCaps,
     },
     Foundation::{
         CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
@@ -109,6 +109,7 @@ pub fn enumerate(vid: u16, pid: u16) -> Result<Vec<Interface>, Error> {
                 usage: device.usage(),
                 usb_release: device.release_number(),
                 product: device.product_string().map(str::to_owned),
+                serial: device.serial_number().and_then(UsbSerial::parse),
                 path,
             })
         })
@@ -175,12 +176,24 @@ impl InputReports {
     pub fn open(interface: &Interface) -> Result<Self, Error> {
         let path = CString::new(interface.path.as_str()).map_err(|_| Error::InvalidPath)?;
         let api = hidapi::HidApi::new().map_err(|err| Error::Enumeration(err.to_string()))?;
-        api.open_path(&path)
-            .map(Self)
-            .map_err(|err| Error::InputReport {
-                operation: "Open the HID notification collection",
-                details: err.to_string(),
-            })
+        let device = api.open_path(&path).map_err(|err| Error::InputReport {
+            operation: "Open the HID notification collection",
+            details: err.to_string(),
+        })?;
+        if let Some(serial) = &interface.serial {
+            let actual = device
+                .get_serial_number_string()
+                .map_err(|err| Error::InputReport {
+                    operation: "Read the HID notification collection serial",
+                    details: err.to_string(),
+                })?
+                .as_deref()
+                .and_then(UsbSerial::parse);
+            if actual.as_ref() != Some(serial) {
+                return Err(Error::WrongCollection);
+            }
+        }
+        Ok(Self(device))
     }
 
     /// The Windows backend leaves the read pending when the queue is empty.
@@ -202,12 +215,21 @@ pub struct Native {
 
 impl Native {
     pub fn open(interface: &Interface, expected: Caps) -> Result<Self, Error> {
-        let handle = Handle::file(interface, GENERIC_READ | GENERIC_WRITE, 0)?;
+        Self::open_with_share(interface, expected, 0)
+    }
+
+    /// For protocols that match replies to a distinct software address.
+    pub fn open_shared(interface: &Interface, expected: Caps) -> Result<Self, Error> {
+        Self::open_with_share(interface, expected, FILE_SHARE_READ | FILE_SHARE_WRITE)
+    }
+
+    fn open_with_share(interface: &Interface, expected: Caps, share: u32) -> Result<Self, Error> {
+        let handle = Handle::file(interface, GENERIC_READ | GENERIC_WRITE, share)?;
         if caps(&handle)? != expected {
             return Err(Error::WrongCollection);
         }
         // The exclusive handle was verified. This only clears its input queue.
-        if !unsafe { HidD_FlushQueue(handle.0) } {
+        if share == 0 && !unsafe { HidD_FlushQueue(handle.0) } {
             return Err(error("HidD_FlushQueue"));
         }
         Ok(Self {
@@ -215,6 +237,27 @@ impl Native {
             caps: expected,
             event: Handle::event()?,
         })
+    }
+
+    pub fn serial_number(&self) -> Result<Option<UsbSerial>, Error> {
+        let handle = self.handle.as_ref().ok_or(Error::Closed)?;
+        let mut serial = [0u16; 127];
+        // The initialized buffer holds the maximum USB string and its terminator.
+        if !unsafe {
+            HidD_GetSerialNumberString(
+                handle.0,
+                serial.as_mut_ptr().cast(),
+                size_of_val(&serial) as u32,
+            )
+        } {
+            return Err(error("HidD_GetSerialNumberString"));
+        }
+        let end = serial
+            .iter()
+            .position(|&unit| unit == 0)
+            .ok_or(Error::WrongCollection)?;
+        let value = String::from_utf16(&serial[..end]).map_err(|_| Error::WrongCollection)?;
+        Ok(UsbSerial::parse(&value))
     }
 }
 
@@ -307,12 +350,14 @@ fn transfer(
     Ok(())
 }
 
-impl Transport for Native {
-    fn exchange(
+impl Native {
+    /// Sends one output report and discards unrelated input reports until a reply matches.
+    pub fn exchange_matching(
         &mut self,
         request: &[u8],
         reply: &mut [u8],
         timeout: Duration,
+        mut matches: impl FnMut(&[u8]) -> bool,
     ) -> Result<(), Error> {
         let handle = self.handle.as_ref().ok_or(Error::Closed)?;
         if request.len() != usize::from(self.caps.output_bytes) {
@@ -330,12 +375,33 @@ impl Transport for Native {
             });
         }
         let deadline = Instant::now() + timeout;
-        let result = transfer(handle, &self.event, Buffer::Write(request), deadline)
-            .and_then(|()| transfer(handle, &self.event, Buffer::Read(reply), deadline));
+        let result =
+            transfer(handle, &self.event, Buffer::Write(request), deadline).and_then(|()| {
+                loop {
+                    transfer(handle, &self.event, Buffer::Read(reply), deadline)?;
+                    if matches(reply) {
+                        return Ok(());
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(Error::Timeout("Match input report"));
+                    }
+                }
+            });
         if result.is_err() {
             self.handle = None;
         }
         result
+    }
+}
+
+impl Transport for Native {
+    fn exchange(
+        &mut self,
+        request: &[u8],
+        reply: &mut [u8],
+        timeout: Duration,
+    ) -> Result<(), Error> {
+        self.exchange_matching(request, reply, timeout, |_| true)
     }
 }
 

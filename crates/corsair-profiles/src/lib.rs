@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 
 mod actuation;
+pub mod keyboard_registration;
 
-pub use actuation::ActuationBackup;
+pub use actuation::{ActuationBackup, Error as ActuationBackupError};
 use corsair_devices::{Identity, PID, VID};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{self, Read, Write},
     path::Path,
@@ -15,6 +16,8 @@ use thiserror::Error;
 
 const SCHEMA: u32 = 1;
 const MAX_BYTES: u64 = 256 * 1024;
+pub const RGB_GAME_BUTTON: u16 = 0x40a;
+pub const RGB_MEDIA_BUTTON: u16 = 0x40b;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +48,37 @@ pub struct WorkspaceProfile {
     pub layout: Layout,
     pub selected_usages: BTreeSet<u16>,
     pub device_snapshot: Option<DeviceSnapshot>,
+    #[serde(default, skip_serializing_if = "RgbPreview::is_default")]
+    pub rgb: RgbPreview,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RgbPreview {
+    pub color: [u8; 3],
+    pub brightness: u8,
+    pub overrides: BTreeMap<u16, [u8; 3]>,
+}
+
+impl Default for RgbPreview {
+    fn default() -> Self {
+        Self {
+            color: [67, 144, 255],
+            brightness: 75,
+            overrides: BTreeMap::new(),
+        }
+    }
+}
+
+impl RgbPreview {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub fn preview_color(&self, usage: u16) -> [u8; 3] {
+        let color = self.overrides.get(&usage).copied().unwrap_or(self.color);
+        color.map(|channel| (u16::from(channel) * u16::from(self.brightness) / 100) as u8)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -62,6 +96,7 @@ impl Default for WorkspaceProfile {
             layout: Layout::IsoEs,
             selected_usages: BTreeSet::new(),
             device_snapshot: None,
+            rgb: RgbPreview::default(),
         }
     }
 }
@@ -74,6 +109,8 @@ pub enum Error {
     Name,
     #[error("The key selection contains out-of-range usage IDs")]
     Keys,
+    #[error("The RGB preview exceeds 100% brightness or contains invalid keys")]
+    Rgb,
     #[error("The saved identity or polling rate is invalid for this model")]
     Device,
     #[error("The profile exceeds the {MAX_BYTES}-byte limit")]
@@ -97,13 +134,16 @@ impl WorkspaceProfile {
         {
             return Err(Error::Name);
         }
-        if self.selected_usages.len() > 100
-            || self
-                .selected_usages
-                .iter()
-                .any(|usage| !matches!(usage, 0x04..=0x90 | 0xe0..=0xe7 | 0x409))
-        {
+        if self.selected_usages.len() > 100 || self.selected_usages.iter().any(invalid_usage) {
             return Err(Error::Keys);
+        }
+        if self.rgb.brightness > 100
+            || self.rgb.overrides.len() > 100
+            || self.rgb.overrides.keys().any(|usage| {
+                invalid_usage(usage) && !matches!(*usage, RGB_GAME_BUTTON | RGB_MEDIA_BUTTON)
+            })
+        {
+            return Err(Error::Rgb);
         }
         if self.device_snapshot.as_ref().is_some_and(|snapshot| {
             snapshot.identity.vid != VID
@@ -116,6 +156,10 @@ impl WorkspaceProfile {
         }
         Ok(())
     }
+}
+
+fn invalid_usage(usage: &u16) -> bool {
+    !matches!(usage, 0x04..=0x90 | 0xe0..=0xe7 | 0x409)
 }
 
 pub fn load(path: &Path) -> Result<WorkspaceProfile, Error> {
@@ -162,6 +206,30 @@ fn write_json(path: &Path, profile: &impl Serialize) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn static_rgb_preview_loads_legacy_profiles_and_preserves_overrides() {
+        let legacy = r#"{"schema_version":1,"name":"Existing","layout":"iso_es","selected_usages":[],"device_snapshot":null}"#;
+        let mut profile: WorkspaceProfile = serde_json::from_str(legacy).unwrap();
+        assert_eq!(profile.rgb, RgbPreview::default());
+        profile.rgb.brightness = 50;
+        profile.rgb.overrides.insert(0x1a, [240, 100, 40]);
+        profile.rgb.overrides.insert(RGB_GAME_BUTTON, [40, 200, 80]);
+        profile
+            .rgb
+            .overrides
+            .insert(RGB_MEDIA_BUTTON, [30, 40, 110]);
+        profile.validate().unwrap();
+        let json = serde_json::to_string(&profile).unwrap();
+        let saved: WorkspaceProfile = serde_json::from_str(&json).unwrap();
+        assert_eq!(saved, profile);
+        assert_eq!(saved.rgb.preview_color(0x1a), [120, 50, 20]);
+        assert_eq!(saved.rgb.preview_color(0x1b), [33, 72, 127]);
+        assert_eq!(saved.rgb.preview_color(RGB_GAME_BUTTON), [20, 100, 40]);
+        assert_eq!(saved.rgb.preview_color(RGB_MEDIA_BUTTON), [15, 20, 55]);
+        profile.rgb.brightness = 101;
+        assert!(matches!(profile.validate(), Err(Error::Rgb)));
+    }
 
     #[test]
     fn roundtrip_and_preserve_existing_files() {

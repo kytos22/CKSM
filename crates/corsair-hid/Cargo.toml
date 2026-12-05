@@ -9,12 +9,22 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+desktop-dialog = ["dep:raw-window-handle", "windows/Win32_UI_Shell_Common"]
+
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 hidapi.workspace = true
+raw-window-handle = { version = "0.6", optional = true }
+windows = { version = "0.62.2", default-features = false, features = [
+  "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_FunctionDiscovery",
+  "Win32_Devices_Properties", "Win32_Devices_Usb", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem"
+] }
 windows-sys = { workspace = true, features = [
   "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Security",
   "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO",

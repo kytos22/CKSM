@@ -1,5 +1,5 @@
-use super::{Error, Identity, KNOWN_FIRMWARE, PID, Region, VID};
-use corsair_hid::{Caps, InputReports, KeyboardInput};
+use super::{Error, Identity, KNOWN_FIRMWARE, KeyboardId, PID, Region, VID};
+use corsair_hid::{Caps, InputReports, Interface, KeyboardInput};
 use std::collections::BTreeSet;
 
 const PAYLOAD_BYTES: usize = 64;
@@ -22,17 +22,36 @@ const CONSUMER_CAPS: Caps = Caps {
     feature_bytes: 0,
 };
 
+fn input_interfaces(
+    identity: &Identity,
+    key: Option<&KeyboardId>,
+) -> Result<Vec<Interface>, Error> {
+    let mut interfaces = corsair_hid::enumerate(identity.vid, identity.pid)?;
+    if let Some(key) = key {
+        interfaces.retain(|interface| key.matches(interface));
+    }
+    Ok(interfaces)
+}
+
 pub struct DigitalKeys(InputReports);
 
 impl DigitalKeys {
     pub fn connect(identity: &Identity) -> Result<Self, Error> {
+        Self::connect_scoped(identity, None)
+    }
+
+    pub fn connect_for(identity: &Identity, key: &KeyboardId) -> Result<Self, Error> {
+        Self::connect_scoped(identity, Some(key))
+    }
+
+    fn connect_scoped(identity: &Identity, key: Option<&KeyboardId>) -> Result<Self, Error> {
         if identity.firmware != KNOWN_FIRMWARE {
             return Err(Error::Firmware(identity.firmware));
         }
         if identity.region != Region::Iso {
             return Err(Error::DigitalRegion(identity.region));
         }
-        let interfaces = corsair_hid::enumerate(VID, PID)?;
+        let interfaces = input_interfaces(identity, key)?;
         let mut candidates = interfaces.iter().filter(|interface| {
             interface.interface_number == Some(2)
                 && interface.usage_page == CAPS.usage_page
@@ -74,7 +93,15 @@ pub struct ConsumerControls {
 
 impl ConsumerControls {
     pub fn connect(identity: &Identity) -> Result<Self, Error> {
-        let interfaces = corsair_hid::enumerate(identity.vid, identity.pid)?;
+        Self::connect_scoped(identity, None)
+    }
+
+    pub fn connect_for(identity: &Identity, key: &KeyboardId) -> Result<Self, Error> {
+        Self::connect_scoped(identity, Some(key))
+    }
+
+    fn connect_scoped(identity: &Identity, key: Option<&KeyboardId>) -> Result<Self, Error> {
+        let interfaces = input_interfaces(identity, key)?;
         let mut candidates = interfaces.iter().filter(|item| {
             item.interface_number == Some(0)
                 && item.usage_page == CONSUMER_CAPS.usage_page
@@ -127,10 +154,18 @@ pub struct StandardKeys {
 
 impl StandardKeys {
     pub fn connect(identity: &Identity) -> Result<Self, Error> {
+        Self::connect_scoped(identity, None)
+    }
+
+    pub fn connect_for(identity: &Identity, key: &KeyboardId) -> Result<Self, Error> {
+        Self::connect_scoped(identity, Some(key))
+    }
+
+    fn connect_scoped(identity: &Identity, key: Option<&KeyboardId>) -> Result<Self, Error> {
         if identity.region != Region::Iso {
             return Err(Error::DigitalRegion(identity.region));
         }
-        let interfaces: Vec<_> = corsair_hid::enumerate(identity.vid, identity.pid)?
+        let interfaces: Vec<_> = input_interfaces(identity, key)?
             .into_iter()
             .filter(|item| {
                 item.interface_number == Some(0) && item.usage_page == 1 && item.usage == 6

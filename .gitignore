@@ -2,3 +2,12 @@
 /dist/
 *.pcap
 *.pcapng
+node_modules/
+*.streamDeckPlugin
+*.streamDeckPlugin.sha256
+*.log
+paired-keyboard.json
+registered-peripherals.json
+registered-mouse-model.json
+spm-language.txt
+cksm-language.txt

@@ -2,7 +2,7 @@
 
 mod capture;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use corsair_devices::{APP_VERSION, Device, MODEL, iso_actuation_key_id};
 use corsair_profiles::{ActuationBackup, DeviceSnapshot, Layout, WorkspaceProfile};
@@ -16,9 +16,9 @@ use std::{
 
 #[derive(Parser)]
 #[command(
-    name = "cksm-cli",
+    name = "spm-cli",
     version = APP_VERSION,
-    about = "CKSM · Corsair Keyboard Standalone Manager (initial support for K70 PRO TKL 1B1C:2B14)"
+    about = "SPM · Standalone Peripheral Manager (initial support for K70 PRO TKL 1B1C:2B14)"
 )]
 struct Cli {
     /// Write debug diagnostics to stderr.
@@ -52,10 +52,10 @@ enum Command {
         #[command(subcommand)]
         command: ActuationCommand,
     },
-    /// Show the status of Rapid Trigger read support.
+    /// Read live or onboard Rapid Trigger settings.
     RapidTrigger {
         #[command(subcommand)]
-        command: ReadOnly,
+        command: RapidTriggerCommand,
     },
     /// Read the configured polling rate.
     PollingRate {
@@ -90,10 +90,24 @@ enum ReadOnly {
 }
 
 #[derive(Subcommand)]
+enum RapidTriggerCommand {
+    Read {
+        /// Read the settings saved in this profile rather than the live table.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+        slot: Option<u8>,
+    },
+}
+
+#[derive(Subcommand)]
 enum ActuationCommand {
     /// Return the slot table as JSON.
     Read {
         /// Onboard memory slot number.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        slot: u8,
+    },
+    /// Read saved secondary actuation and reset thresholds as JSON.
+    Advanced {
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
         slot: u8,
     },
@@ -121,6 +135,21 @@ enum ActuationCommand {
 enum ProfileCommand {
     /// Read the index and names of the onboard memory slots.
     List,
+    /// Read saved indicator colors, dial modes, shortcut mask and FlashTap for one slot.
+    Settings {
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        slot: u8,
+    },
+    /// Read saved RGB effect layers for one onboard slot.
+    Lighting {
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        slot: u8,
+    },
+    /// Read custom assignments saved in one onboard slot.
+    Assignments {
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        slot: u8,
+    },
     /// Save the keyboard identity and available polling rate as JSON.
     Backup { path: PathBuf },
     /// Validate and display a local profile without applying it to the keyboard.
@@ -178,9 +207,14 @@ fn actuation_key_id(key: &str) -> Option<u8> {
 
 fn actuation(command: ActuationCommand) -> Result<()> {
     match command {
-        ActuationCommand::Read { slot } => print_json(&Device::connect()?.actuation_table(slot)?),
+        ActuationCommand::Read { slot } => {
+            print_json(&registered_keyboard()?.actuation_table(slot)?)
+        }
+        ActuationCommand::Advanced { slot } => {
+            print_json(&registered_keyboard()?.advanced_actuation(slot)?)
+        }
         ActuationCommand::Backup { path, slot } => {
-            let mut device = Device::connect()?;
+            let mut device = registered_keyboard()?;
             let table = device.actuation_table(slot)?;
             let backup = ActuationBackup::new(device.identity().clone(), table)?;
             backup.export(&path)?;
@@ -193,7 +227,7 @@ fn actuation(command: ActuationCommand) -> Result<()> {
         ActuationCommand::Verify { path } => {
             let backup = ActuationBackup::load(&path)?;
             let slot = backup.table().profile.slot;
-            let mut device = Device::connect()?;
+            let mut device = registered_keyboard()?;
             let table = device.actuation_table(slot)?;
             let exact = backup.verify(device.identity(), &table)?;
             println!("Slot {slot} matches the backup");
@@ -237,7 +271,7 @@ fn actuation(command: ActuationCommand) -> Result<()> {
 }
 
 fn monitor(seconds: u64, hz: u64, all: bool) -> Result<()> {
-    let mut analog = Device::connect()?.analog()?;
+    let mut analog = registered_keyboard()?.analog()?;
     let until = Instant::now() + Duration::from_secs(seconds);
     let tick = Duration::from_nanos(1_000_000_000 / hz);
     let mut previous = std::collections::BTreeMap::new();
@@ -264,6 +298,12 @@ fn monitor(seconds: u64, hz: u64, all: bool) -> Result<()> {
     Ok(())
 }
 
+fn registered_keyboard() -> Result<Device> {
+    let key = corsair_profiles::keyboard_registration::load()?
+        .context("Pair the keyboard in SPM before accessing it from the CLI")?;
+    Ok(Device::connect_for(&key)?)
+}
+
 fn run(command: Command) -> Result<()> {
     match command {
         Command::List => {
@@ -275,7 +315,7 @@ fn run(command: Command) -> Result<()> {
             }
         }
         Command::Interfaces => print_json(&corsair_devices::interfaces()?)?,
-        Command::Info => print_json(Device::connect()?.identity())?,
+        Command::Info => print_json(registered_keyboard()?.identity())?,
         Command::Diagnose { probe } => {
             let interfaces = corsair_devices::interfaces()?;
             let conflicts = corsair_hid::conflicting_processes()?;
@@ -284,20 +324,33 @@ fn run(command: Command) -> Result<()> {
                 "mode": if probe { "read_only" } else { "passive" }
             }))?;
             if probe {
-                let mut device = Device::connect()?;
+                let mut device = registered_keyboard()?;
                 print_json(device.identity())?;
                 println!("Configured polling rate: {} Hz", device.polling_rate()?);
             }
         }
-        Command::PollingRate { .. } => println!("{} Hz", Device::connect()?.polling_rate()?),
+        Command::PollingRate { .. } => println!("{} Hz", registered_keyboard()?.polling_rate()?),
         Command::Actuation { command } => actuation(command)?,
-        Command::RapidTrigger { .. } => {
-            bail!("Reading Rapid Trigger settings is still under investigation")
+        Command::RapidTrigger {
+            command: RapidTriggerCommand::Read { slot },
+        } => {
+            use corsair_devices::RapidTriggerSource;
+            let source = slot.map_or(RapidTriggerSource::Live, RapidTriggerSource::Profile);
+            print_json(&registered_keyboard()?.rapid_trigger_table(source)?)?;
         }
         Command::Profiles { command } => match command {
-            ProfileCommand::List => print_json(&Device::connect()?.profile_slots()?)?,
+            ProfileCommand::List => print_json(&registered_keyboard()?.profile_slots()?)?,
+            ProfileCommand::Settings { slot } => {
+                print_json(&registered_keyboard()?.stored_profile_settings(slot)?)?;
+            }
+            ProfileCommand::Lighting { slot } => {
+                print_json(&registered_keyboard()?.stored_lighting(slot)?)?;
+            }
+            ProfileCommand::Assignments { slot } => {
+                print_json(&registered_keyboard()?.stored_assignments(slot)?)?;
+            }
             ProfileCommand::Backup { path } => {
-                let mut device = Device::connect()?;
+                let mut device = registered_keyboard()?;
                 let identity = device.identity().clone();
                 let layout = match identity.region {
                     corsair_devices::Region::Ansi => Layout::Ansi,

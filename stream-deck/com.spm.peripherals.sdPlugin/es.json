@@ -1,0 +1,8 @@
+{
+  "Name": "Periféricos SPM",
+  "Description": "Muestra la batería y otros datos de los dispositivos registrados en Standalone Peripheral Manager.",
+  "com.spm.peripherals.status": {
+      "Name": "Estado del dispositivo",
+      "Tooltip": "Muestra el nivel de batería u otro dato disponible en SPM."
+  }
+}

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SPM</title>
+  <style>
+    :root { color-scheme: dark; font: 13px system-ui, sans-serif; color: #eee; }
+    body { margin: 12px; }
+    label { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; margin: 9px 0; }
+    select { font: inherit; background: #2a2a2a; color: inherit; padding: 5px 8px; border: 1px solid #676767; border-radius: 4px; }
+    p { margin: 12px 0 0; color: #c3c3c3; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <label><span id="device-label"></span><select id="device"></select></label>
+  <label><span id="metric-label"></span><select id="metric"></select></label>
+  <p id="help"></p>
+  <script src="settings.js"></script>
+  <script src="inspector.js"></script>
+</body>
+</html>
